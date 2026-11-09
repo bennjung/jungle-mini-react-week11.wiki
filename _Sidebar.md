@@ -9,6 +9,7 @@
 
 ## 🧩 Phase 2 — 요구사항 분석
 - [섹션 전체 보기](Phase2-Analysis)
+- [통합 분석](Phase2-Analysis-integration)
 - [찬](Phase2-Analysis-chan)
 - [승수](Phase2-Analysis-bennjung)
 - [도겸](Phase2-Analysis-ldcldc)
