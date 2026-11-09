@@ -18,9 +18,9 @@ Phase 1에서 각자가 구현한 **Virtual DOM 변환 · Diff · Patch · 편�
 
 ## 멤버별 설명
 
-- [찬 — Diff 알고리즘과 변경 명령 흐름](Phase1-Code-Explanation-chan) ✅ *(예시 완성 — 이 구성을 참고해서 채워주세요)*
-- [벤 — Phase 1 코드 설명](Phase1-Code-Explanation-bennjung) *(템플릿)*
-- [엘디 — Phase 1 코드 설명](Phase1-Code-Explanation-ldcldc) *(템플릿)*
+- [찬 — Diff 알고리즘과 변경 명령 흐름](Phase1-Code-Explanation-chan)
+- [벤 — Phase 1 코드 설명](Phase1-Code-Explanation-bennjung) 
+- [엘디 — Phase 1 코드 설명](Phase1-Code-Explanation-ldcldc) 
 
 ## 통합 브랜치 설명
 
