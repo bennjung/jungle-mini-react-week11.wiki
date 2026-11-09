@@ -60,22 +60,18 @@ Diff가 만든 명령은 실행 순서가 보장되어야 합니다. `orderChang
    - 들어오는 의존성이 없는 명령부터 원래 인덱스가 작은 순서로 꺼냅니다.
    - 새로 준비된 명령은 원래 순서를 유지하도록 `ready` 배열에 삽입합니다.
    - 모든 명령을 꺼내지 못하면 순환 의존성으로 오류를 냅니다.
-   
-1 -> indexCommandMetadata
-1,2 -> buildDependencyGraph
-3 -> stableTopologicalSort
 
 ```text
 orderChanges(changes) → DiffCommand[]
 ├─ changes.length < 2 → 복사 후 반환
 ├─ buildDependencyGraph(changes)
-│  ├─ indexCommandMetadata()
+│  ├─ indexCommandMetadata()  //1
 │  │  ├─ createdBy: insert/replace node → command index
 │  │  └─ replacementByTarget: replace target → command index
-│  └─ changes 순회
+│  └─ changes 순회  //2
 │     ├─ insert/move의 parent·before → 생성 명령 선행
 │     └─ move의 target → 같은 target의 replace 선행
-├─ stableTopologicalSort(changes, graph)
+├─ stableTopologicalSort(changes, graph)  //3
 │  ├─ indegree 0인 명령을 ready에 추가
 │  ├─ 원래 index가 작은 명령부터 꺼내기
 │  ├─ 후속 명령의 indegree 감소
