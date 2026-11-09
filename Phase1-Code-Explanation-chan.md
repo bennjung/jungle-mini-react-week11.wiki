@@ -11,23 +11,21 @@
   - [3.3. findChildMatches — 누구와 누구를 비교할 것인가](#33-findchildmatches--누구와-누구를-비교할-것인가)
   - [3.4. collectNodeChanges — 대응 쌍 하나를 비교](#34-collectnodechanges--대응-쌍-하나를-비교)
   - [3.5. collectMoveChanges — 이동만 따로 판정](#35-collectmovechanges--이동만-따로-판정)
-  - [3.6. orderChanges — 실행 가능한 순서로 정렬](#36-orderchanges--실행-가능한-순서로-정렬)
-  - [3.7. 내부 헬퍼 함수 — 트리에만 나오던 함수들](#37-내부-헬퍼-함수--트리에만-나오던-함수들)
+  - [3.6. 내부 헬퍼 함수 — 트리에만 나오던 함수들](#36-내부-헬퍼-함수--트리에만-나오던-함수들)
 - [4. 함수별 계약 표](#4-함수별-계약-표)
 - [5. 설계 결정과 이유](#5-설계-결정과-이유)
 - [6. 실패 모드와 엣지 케이스](#6-실패-모드와-엣지-케이스)
 - [7. 테스트 근거](#7-테스트-근거)
-- [8. 어려웠던 점 / 배운 점](#8-어려웠던-점--배운-점)
-- [9. 읽는 사람을 위한 확인 질문](#9-읽는-사람을-위한-확인-질문)
+- [8. 읽는 사람을 위한 확인 질문](#8-읽는-사람을-위한-확인-질문)
 
 ## 0. 한눈에 보는 Diff
 
 Diff는 **이전 VDOM(Virtual DOM)**과 **다음 VDOM**을 비교해, Patch가 순서대로 실행할 수 있는 **변경 명령 배열**을 만드는 모듈입니다.
-이 단계에서 실제 DOM은 바뀌지 않습니다. Diff가 하는 일은 "무엇이 달라졌는가"를 찾고, 그 변경을 **실행 가능한 순서**로 정리하는 것입니다.
+이 단계에서 실제 DOM은 바뀌지 않습니다. Diff가 하는 일은 "무엇이 달라졌는가"를 찾고, 그 변경을 **명령 목록**으로 정리하는 것입니다. 명령의 최종 실행 순서는 도겸 담당인 `orderChanges`가 정합니다.
 
 한 문장으로 줄이면 다음과 같습니다.
 
-> **매칭 → 노드 비교 → 이동 판정 → 명령 정렬**
+> **매칭 → 노드 비교 → 이동 판정 → 명령 수집**
 
 ```mermaid
 flowchart TD
@@ -39,7 +37,7 @@ flowchart TD
     D --> E["replace / update"]
     B --> G["collectMoveChanges()<br/>이동만 별도 판정"]
     G --> H["move"]
-    E --> I["orderChanges()<br/>의존성 정렬"]
+    E --> I["orderChanges()<br/>도겸 담당 (범위 밖)"]
     F --> I
     H --> I
     I --> J["DiffCommand[]<br/>Patch가 순서대로 실행"]
@@ -49,11 +47,11 @@ flowchart TD
 
 읽는 순서를 추천합니다.
 
-- 처음 읽는 분: **0 → 2 → 3.1~3.6 → 9** (전체 흐름과 확인 질문까지)
-- 코드를 열어두고 읽는 분: **1(파일) → 3.7(헬퍼) → 4(계약 표) → 6(실패 모드)**
-- 설계 배경이 궁금한 분: **5(설계 결정) → 8(회고)**
+- 처음 읽는 분: **0 → 2 → 3.1~3.6 → 8** (전체 흐름과 확인 질문까지)
+- 코드를 열어두고 읽는 분: **1(파일) → 3.6(헬퍼) → 4(계약 표) → 6(실패 모드)**
+- 설계 배경이 궁금한 분: **5(설계 결정)**
 
-> 0장의 그림은 함수 호출과 데이터 흐름을 단순화한 것입니다. 최종 명령 실행 순서는 `orderChanges`가 정합니다. 함수 이름이 낯설어도 괜찮습니다. 2장에서 용어를 설명합니다.
+> 0장의 그림은 함수 호출과 데이터 흐름을 단순화한 것입니다. 최종 명령 실행 순서는 도겸 담당인 `orderChanges`가 정합니다. 함수 이름이 낯설어도 괜찮습니다. 2장에서 용어를 설명합니다.
 
 ---
 
@@ -63,7 +61,7 @@ flowchart TD
 
 | 파일 | 역할 |
 |---|---|
-| `src/vdom/diff/diff.ts` | 진입점. 루트 DOM 연결, 자식 비교 시작, 최종 명령 정렬 |
+| `src/vdom/diff/diff.ts` | 진입점. 루트 DOM 연결, 자식 비교 시작 |
 | `src/vdom/diff/collectChildChanges.ts` | 자식 목록 비교의 조립자. 매칭 결과를 명령으로 번역하고 하위 변경·이동을 취합 |
 | `src/vdom/diff/findChildMatches.ts` | 형제 목록의 짝·삽입·제거 결정 (key 우선, 없으면 순서) |
 | `src/vdom/diff/collectNodeChanges.ts` | 대응 쌍 하나의 replace/update 판정과 자식 재귀 |
@@ -71,9 +69,9 @@ flowchart TD
 | `src/vdom/diff/findAttributeUpdates.ts` | HTML 속성의 추가·변경·제거 계산 |
 | `src/vdom/diff/findPropertyUpdates.ts` | DOM 프로퍼티의 추가·변경·제거 계산 |
 | `src/vdom/diff/collectMoveChanges.ts` | 대응된 자식만 골라 순서 이동 판정 |
-| `src/vdom/diff/orderChanges.ts` | 명령 간 의존성을 정리해 실행 순서 보장 |
 | `src/vdom/diff/types.ts` | Diff 내부의 매칭 결과·속성 변경 타입 |
 
+`orderChanges`(최종 정렬)는 도겸 담당이라 이 페이지에서 설명하지 않습니다.
 
 ### 경계
 
@@ -131,7 +129,7 @@ Diff는 **비교와 참조 연결**까지 담당하고, **실제 DOM 생성·변
 2. **이전 VDOM의 데이터를 바꾸지 않는다.** `prev`는 읽기만 한다.
 3. **다음 VDOM은 `dom`만 바뀐다.** 유지·이동·수정 노드의 `dom`이 이전 실제 DOM 참조로 연결된다.
 4. **삽입·교체 노드와 그 하위 트리는 `null`로 남는다.** 그 노드의 실제 DOM은 Patch가 새로 만든다.
-5. **반환된 순서대로 실행하면 목표 트리가 된다.** 이 순서 보장이 `orderChanges`의 역할이다.
+5. **반환된 순서대로 실행하면 목표 트리가 된다.** 최종 실행 순서 보장은 도겸 담당인 `orderChanges`의 역할이다.
 6. **변경이 없으면 빈 배열이다.** 변경 없는 노드에 명령을 만들지 않는다.
 7. **속성의 나열 순서는 변경으로 보지 않는다.** 이름과 값만 비교한다.
 
@@ -141,7 +139,7 @@ Diff는 **비교와 참조 연결**까지 담당하고, **실제 DOM 생성·변
 
 ## 3. 단계별 설명
 
-0장의 그림이 개념 흐름이라면, 여기서는 실제 함수 호출 관계를 트리로 보여줍니다. 전체 트리를 먼저 보고, 각 절에서 해당 함수의 하위 호출을 더 자세히 확장합니다. 트리에만 나오는 내부 헬퍼는 3.7에 모았습니다.
+0장의 그림이 개념 흐름이라면, 여기서는 실제 함수 호출 관계를 트리로 보여줍니다. 전체 트리를 먼저 보고, 각 절에서 해당 함수의 하위 호출을 더 자세히 확장합니다. 트리에만 나오는 내부 헬퍼는 3.6에 모았습니다.
 
 ```text
 diff (3.1)
@@ -157,16 +155,10 @@ diff (3.1)
 │     ├─ collectMatchedChildren
 │     ├─ findMovedChildren
 │     └─ createMoveCommands
-└─ orderChanges (3.6)
-   ├─ buildDependencyGraph
-   │  ├─ indexCommandMetadata
-   │  ├─ addCreatedDependency
-   │  └─ addDependency
-   └─ stableTopologicalSort
-      └─ insertSorted
+└─ orderChanges (도겸 담당, 이 페이지 범위 밖)
 ```
 
-각 절의 트리에서는 해당 함수가 호출하는 내부 헬퍼(`readKey`, `isLinkablePair`, `findMovedChildren` 등)까지 더 자세히 확장합니다.
+`orderChanges`의 내부 구현은 도겸 담당이므로 이 페이지에서 설명하지 않습니다. 각 절의 트리에서는 해당 함수가 호출하는 내부 헬퍼(`readKey`, `isLinkablePair`, `findMovedChildren` 등)까지 더 자세히 확장합니다.
 
 ### 3.1. `diff()` — 진입점
 
@@ -174,7 +166,7 @@ diff (3.1)
 diff(prevRoot, nextRoot)
 ├─ nextRoot.dom = prevRoot.dom
 ├─ collectChildChanges(prevRoot, nextRoot)   (3.2)
-└─ orderChanges(changes)                      (3.6)
+└─ orderChanges(changes)                      (도겸 담당)
    → DiffCommand[]
 ```
 
@@ -215,9 +207,9 @@ collectChildChanges(prevParent, nextParent)
 - 다음 VDOM 기준으로 `X`의 오른쪽 형제는 `Y`입니다.
 - `Y`의 오른쪽 형제는 `A`입니다.
 
-명령은 다음 자식 순서대로 **`X`를 `Y` 앞에**, **`Y`를 `A` 앞에** 넣는 형태로 수집됩니다. `X`의 기준인 `Y`는 아직 만들어지지 않은 노드이므로, `orderChanges`가 `Y`의 삽입을 먼저 실행하도록 의존성을 추가합니다. 실행 순서는 `Y → X`가 되고, 결과는 `X Y A`입니다.
+명령은 다음 자식 순서대로 **`X`를 `Y` 앞에**, **`Y`를 `A` 앞에** 넣는 형태로 수집됩니다. `X`의 기준인 `Y`는 아직 만들어지지 않은 노드이므로, `Y`를 만드는 명령이 `X`보다 먼저 실행되어야 합니다. 이 순서 보장은 정렬 단계(도겸)의 몫이고, 이 페이지에서는 `before`를 목표 트리에서 고르는 것까지만 다룹니다. 실행 순서가 `Y → X`가 되면 결과는 `X Y A`입니다.
 
-만약 기준을 "이미 처리한 명령의 다음 노드"나 결과 배열 순서로 잡으면, 목표 트리와 무관한 이웃을 기준으로 삼거나 새 기준 노드의 생성 의존성을 표현하지 못합니다. 기준은 항상 **목표 트리**에서 찾고, 기준이 새 노드라면 `orderChanges`가 그 생성 명령을 먼저 배치합니다.
+만약 기준을 "이미 처리한 명령의 다음 노드"나 결과 배열 순서로 잡으면, 목표 트리와 무관한 이웃을 기준으로 삼거나 새 기준 노드의 생성 의존성을 표현하지 못합니다. 기준은 항상 **목표 트리**에서 찾습니다. 기준이 새 노드일 때의 실행 순서 보장은 이 페이지 범위 밖입니다.
 
 **하지 않는 일:** 전역 실행 순서 정렬, 실제 DOM 변경.
 
@@ -256,7 +248,7 @@ findChildMatches(prevChildren, nextChildren)
 
 **하지 않는 일:** 내용 비교, 자식 재귀, 이동 판정.
 
-내부 헬퍼(`readKey`, `findDuplicateKeys`, `indexPreviousChildren`, `matchNextChildren`, `findRemovedMatches`)의 역할은 3.7.1에 정리했습니다.
+내부 헬퍼(`readKey`, `findDuplicateKeys`, `indexPreviousChildren`, `matchNextChildren`, `findRemovedMatches`)의 역할은 3.6.1에 정리했습니다.
 
 ### 3.4. `collectNodeChanges()` — 대응 쌍 하나를 비교
 
@@ -358,47 +350,17 @@ collectMoveChanges(prevChildren, nextParent, matches)
   2. `B`를 `C` 앞으로 → `B C A`
   - 목표와 일치합니다.
 
-그래서 **오른쪽 기준 형제의 위치를 먼저 확정**하도록 이동 명령을 역순으로 만듭니다. 이 보완이 없으면 정렬 함수가 아무리 정확해도 이동 결과가 어긋날 수 있습니다.
+그래서 **오른쪽 기준 형제의 위치를 먼저 확정**하도록 이동 명령을 역순으로 만듭니다. 이 보완이 없으면 이후 정렬 단계가 정확해도 이동 결과가 어긋날 수 있습니다.
 
 **하지 않는 일:** 삽입·제거 생성, 실제 DOM 변경.
 
-`collectMatchedChildren`·`findMovedChildren`·`createMoveCommands`의 역할은 3.7.2에 정리했습니다.
+`collectMatchedChildren`·`findMovedChildren`·`createMoveCommands`의 역할은 3.6.2에 정리했습니다.
 
-### 3.6. `orderChanges()` — 실행 가능한 순서로 정렬
+### 3.6. 내부 헬퍼 함수 — 트리에만 나오던 함수들
 
-```text
-orderChanges(changes)
-├─ changes.length < 2 → 복사본 반환
-├─ buildDependencyGraph(changes)
-│  ├─ indexCommandMetadata(changes)
-│  ├─ addCreatedDependency(...)
-│  │  └─ isVNode(...)
-│  └─ addDependency(...)
-└─ stableTopologicalSort(changes, graph)
-   ├─ indegree 0인 명령을 원래 순서로 선택
-   ├─ 의존성 제거 후 새로 준비된 명령 삽입
-   └─ 모든 명령을 처리하지 못하면 순환 의존성 예외
-   → DiffCommand[]
-```
+앞의 절에서 이름만 보였던 함수를 여기서 정리합니다. 범위는 이 페이지에서 설명하는 Diff 함수와 `link.ts`이며, `orderChanges`·Patch·Snapshot 내부 헬퍼는 각 담당 문서의 범위입니다. 대부분 `export`되지 않은 내부 함수이고, `isLinkablePair`는 `link.ts`에서 export되지만 현재는 `linkNode` 내부에서만 호출됩니다.
 
-Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘기면 아직 만들어지지 않은 노드를 기준으로 삽입하거나, 이동하기 전에 교체하는 일이 생깁니다. `orderChanges`는 이 선행 관계를 정리합니다.
-
-| 의존성 | 이유 |
-|---|---|
-| `insert`/`replace`가 만든 노드 → 그 노드를 `parent`나 `before`로 참조하는 `insert`/`move` | 아직 DOM에 없는 노드를 기준으로 삼으면 Patch가 실패한다. |
-| `move` → 같은 대상의 `replace` | 이동으로 위치를 먼저 확정한 뒤, 그 자리에서 교체해야 최종 위치가 맞는다. |
-
-정렬은 **안정적인 위상 정렬**입니다. 의존성이 없는 명령은 원래 입력 순서를 최대한 유지합니다. 그래서 "삽입은 다음 자식 순서대로" 같은 앞 단계의 순서가 쉽게 깨지지 않습니다.
-
-**하지 않는 일:** 매칭이나 이동 선택이 잘못된 것을 고치지 않습니다. `parent`가 제거 대상인지 같은 **의미적 유효성도 검증하지 않습니다.** 그건 Diff의 앞 단계가 만들어야 하는 전제입니다. 대신 같은 다음 노드를 두 번 만들거나, 같은 이전 노드를 두 번 교체하는 **구조적 오류**는 예외로 잡습니다.
-
-`buildDependencyGraph`·`stableTopologicalSort` 등 내부 헬퍼는 3.7.3에 정리했습니다.
-
-### 3.7. 내부 헬퍼 함수 — 트리에만 나오던 함수들
-
-앞의 절에서 이름만 보였던 함수를 여기서 정리합니다. 범위는 Diff 모듈과 `link.ts`이며, Patch·Snapshot 내부 헬퍼는 각 담당 문서의 범위입니다. 대부분 `export`되지 않은 내부 함수이고, `isLinkablePair`는 `link.ts`에서 export되지만 현재는 `linkNode` 내부에서만 호출됩니다.
-
-#### 3.7.1. `findChildMatches.ts`
+#### 3.6.1. `findChildMatches.ts`
 
 | 함수 | 입력 → 출력 | 역할 | 분리 이유 |
 |---|---|---|---|
@@ -408,7 +370,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | `matchNextChildren(nextChildren, duplicateKeys, keyedChildren, unkeyedChildren)` | 다음 자식 배열, 색인 → `{ matches, usedPrevious }` | 다음 자식마다 key 조회 또는 순서 대응을 하고 `matched`/`inserted`를 만든다. | "고유 key 실패는 insert, keyless는 순서" 규칙을 한 루프에 모은다. |
 | `findRemovedMatches(prevChildren, usedPrevious)` | 이전 자식 배열, 사용된 prev 집합 → `ChildMatch[]` | 짝이 되지 않은 이전 자식을 `removed`로 만든다. | 다음 순서 매칭 결과 뒤에 이전 순서 제거를 붙이는 반환 순서를 지킨다. |
 
-#### 3.7.2. `collectMoveChanges.ts`
+#### 3.6.2. `collectMoveChanges.ts`
 
 | 함수 | 입력 → 출력 | 역할 | 분리 이유 |
 |---|---|---|---|
@@ -416,19 +378,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | `findMovedChildren(previousOrder, targetOrder)` | 두 순서 배열 → `VNode[]` | 작업 목록을 목표 순서로 맞추며 이동 대상을 고른다. | 입력 배열을 바꾸지 않고 이동 계획만 만든다. 최소 이동 횟수는 보장하지 않는다. |
 | `createMoveCommands(movedChildren, nextParent, matches)` | 이동 대상, 다음 부모, 매칭 결과 → `move[]` | 각 move의 `parent`·`before`를 채우고 역순으로 만든다. | 기준 형제가 먼저 제자리에 오도록 명령 순서를 고정한다. |
 
-#### 3.7.3. `orderChanges.ts`
-
-| 함수 | 입력 → 출력 | 역할 | 분리 이유 |
-|---|---|---|---|
-| `buildDependencyGraph(changes)` | `DiffCommand[]` → `DependencyGraph` | 명령 배열을 의존성 그래프로 바꾼다. | 정렬과 그래프 생성을 분리한다. |
-| `indexCommandMetadata(changes)` | `DiffCommand[]` → `{ createdBy, replacementByTarget }` | 생성 노드와 replace 대상의 인덱스를 한 번에 모은다. | 의존성 검사마다 배열을 다시 스캔하지 않게 한다. |
-| `addCreatedDependency(target, index, createdBy, graph)` | 대상, 명령 인덱스, 생성 색인, 그래프 → `void` | `target`이 새로 만들어지는 VNode면 생성 명령을 먼저 오게 한다. | `parent`·`before`가 새 노드인 경우를 한 곳에서 처리한다. |
-| `isVNode(node)` | `VNode` 또는 `VRoot` → `boolean` | `nodeType` 유무로 VNode와 VRoot를 구분한다. | VRoot에는 생성 명령이 없으므로 의존성 대상에서 제외한다. |
-| `addDependency(graph, before, after)` | 그래프, 두 인덱스 → `void` | `before → after` edge를 추가하고 indegree를 올린다. | self·중복 edge를 한 곳에서 거른다. |
-| `stableTopologicalSort(changes, graph)` | 명령 배열, 그래프 → `DiffCommand[]` | indegree 0부터 꺼내며 원래 순서를 유지한다. | 실행 순서 계산을 그래프 생성과 분리한다. |
-| `insertSorted(indices, value)` | 정렬된 인덱스 배열, 새 인덱스 → `void` | ready 목록에 원래 인덱스 순서를 유지해 삽입한다. | 안정 정렬의 "원래 순서"를 보장한다. |
-
-#### 3.7.4. `link.ts`
+#### 3.6.3. `link.ts`
 
 | 함수 | 입력 → 출력 | 역할 | 분리 이유 |
 |---|---|---|---|
@@ -436,7 +386,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 
 `linkNode`는 4장 계약 표에 정리되어 있습니다.
 
-#### 3.7.5. 별도 private 헬퍼가 없는 함수
+#### 3.6.4. 별도 private 헬퍼가 없는 함수
 
 `diff`, `collectChildChanges`, `collectNodeChanges`는 파일 안에 별도 private 헬퍼가 없어 여기에 따로 적지 않았습니다. `findAttributeUpdates`와 `findPropertyUpdates`는 `collectNodeChanges`가 호출하는 공개 함수이며 3.4와 4장에 설명되어 있습니다.
 
@@ -446,7 +396,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 
 | 함수 | 입력 | 출력 | 책임 | 하지 않는 일 |
 |---|---|---|---|---|
-| `diff` | `prevRoot`, `nextRoot` | `DiffCommand[]` | 루트 DOM 연결, 자식 비교 시작, 최종 정렬 | 실제 DOM 변경, 매칭 규칙 결정 |
+| `diff` | `prevRoot`, `nextRoot` | `DiffCommand[]` | 루트 DOM 연결, 자식 비교 시작 | 실제 DOM 변경, 매칭 규칙 결정 |
 | `collectChildChanges` | 이전·다음 부모 | `DiffCommand[]` | 매칭 결과를 insert/remove로 번역, 하위 변경·이동 취합 | 전역 실행 순서 보장, DOM 변경 |
 | `findChildMatches` | 이전·다음 자식 배열 | `ChildMatch[]` | key/순서로 짝·삽입·제거 결정 | 내용 비교, 재귀, 이동 판정 |
 | `collectNodeChanges` | 대응된 `prev`, `next` | `DiffCommand[]` | replace/update 판정, 유지 노드 연결, 자식 재귀 | 형제 이동 판정, DOM 변경 |
@@ -454,11 +404,10 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | `findAttributeUpdates` | 이전·다음 `attributes` | `AttributeUpdate` | 추가·변경·제거 계산, 나열 순서 무시 | DOM 반영 |
 | `findPropertyUpdates` | 이전·다음 `properties` | `setProperties`/`removeProperties` | 값의 추가·변경·제거 계산 | DOM 반영, 기본값 추측 |
 | `collectMoveChanges` | 이전 자식 순서, 다음 부모, 매칭 결과 | `move` 명령 배열 | 대응 노드만 이동 판정, 역순 명령 생성 | insert/remove 생성, DOM 변경 |
-| `orderChanges` | `DiffCommand[]` | `DiffCommand[]` | 생성→참조, move→replace 의존성 정렬 | 매칭·이동의 의미적 유효성 검증 |
 
 `linkNode`는 `isLinkablePair`로 "같은 노드 종류 + (텍스트이거나 같은 태그)"인지 확인합니다. 이 조건을 통과하지 못하면 `replace` 대상입니다.
 
-내부 헬퍼(`readKey`, `findDuplicateKeys`, `isLinkablePair`, `buildDependencyGraph` 등)는 3.7에 정리했습니다.
+내부 헬퍼(`readKey`, `findDuplicateKeys`, `isLinkablePair` 등)는 3.6에 정리했습니다.
 
 ---
 
@@ -484,7 +433,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 - key는 노드의 정체성입니다. 같은 key + 같은 태그는 유지/수정, 같은 key + 다른 태그는 제자리 교체입니다. 코드가 "key 변경"을 직접 감지하지는 않습니다. 이전 key가 다음에 없고 새 key가 다음에만 있으면 결과적으로 `removed` + `inserted`가 되고, 이를 "다른 노드"로 해석합니다.
 - key가 없으면 정체성을 판단할 근거가 없으므로 **같은 부모 안의 출현 순서**가 유일한 안정적인 규칙입니다.
 - 중복 key는 "어느 쪽이 같은 노드인가"를 결정할 수 없으므로 key 식별자에서 제외하고 순서 대응으로 완화합니다. Patch를 중단하지 않기 위한 선택입니다.
-- 관련 테스트: DIFF-04, DIFF-07~09, ORDER-04, CONF-03
+- 관련 테스트: DIFF-04, DIFF-07~09, CONF-03
 
 ### D4. 삽입·제거와 이동을 분리한다
 
@@ -493,12 +442,11 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 - 이 분리 덕분에 `A B C → A C` 같은 삭제에서 `C`를 이동시키지 않습니다. (MOVE-03)
 - 관련 테스트: MOVE-03, MOVE-05, DIFF-09
 
-### D5. move는 역순으로 만들고, 전체 명령은 위상 정렬한다
+### D5. move는 역순으로 만든다
 
 - 이동 명령끼리는 **기준 형제가 먼저 제자리에 있어야** 합니다. 그래서 오른쪽 기준 형제를 먼저 확정하도록 역순으로 만듭니다.
-- 삽입·교체가 만든 노드를 참조하는 명령은 그 생성 명령보다 뒤에 와야 합니다. 이건 지역적인 역순만으로 해결되지 않으므로 **전역 위상 정렬**이 필요합니다.
-- 두 장치를 분리한 이유는 책임이 다르기 때문입니다. 역순은 "move끼리의 순서", 위상 정렬은 "모든 명령 사이의 생성 의존성"을 다룹니다.
-- 관련 테스트: MOVE-02, MOVE-06, ORDER-01~05
+- 명령 전체의 실행 순서 정렬은 도겸 담당인 `orderChanges`의 몫입니다. 이 페이지는 move 명령 생성까지 다룹니다.
+- 관련 테스트: MOVE-02, MOVE-06
 
 ### D6. attribute와 property를 분리한다
 
@@ -516,10 +464,8 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | 상황 | 코드의 처리 | 이유·주의 |
 |---|---|---|
 | 유지 노드의 `prev.dom`이 `null` | `linkNode`가 예외를 던진다 | Diff 전제 위반. 연결되지 않은 VDOM으로 명령을 만들면 Patch가 적용할 수 없다. |
-| 같은 다음 VNode를 두 번 생성 | `orderChanges`가 예외를 던진다 | 정상 Diff에서는 한 노드를 만드는 명령이 하나여야 한다. |
-| 같은 이전 VNode를 두 번 replace | `orderChanges`가 예외를 던진다 | 한 대상을 두 번 교체하는 구조적 오류다. |
-| 순환 의존성 | `orderChanges`가 예외를 던진다 | 정상 Diff에서는 나오면 안 되는 구조적 오류다. |
-| `parent`가 제거 대상 | `orderChanges`가 검증하지 않는다 | 정렬은 의미적 유효성을 고치지 않는다. 매칭·수집 단계의 전제다. |
+
+`orderChanges`의 구조적 오류(중복 생성·순환 의존성 등)는 도겸 담당 페이지에서 다룹니다.
 
 ### 6.2. 오해하기 쉬운 정상 동작
 
@@ -530,7 +476,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | 같은 key + 다른 태그 | `matched` → `replace` | 같은 정체성의 제자리 교체. 이동은 별도 `move`가 담당한다. |
 | 이전 key가 다음에 없고 새 key가 다음에만 있음 | 이전은 `removed`, 다음은 `inserted` | 코드가 "변경"을 직접 감지하는 것이 아니다. 각 key의 존재 여부만 보고, 결과적으로 key 변경처럼 보인다. |
 | 교체 대상의 하위 트리 | 순회하지 않는다 | Patch가 새 하위 트리를 만든다. 이전 하위 트리에 중복 명령을 만들지 않는다. |
-| 연속 삽입 / `before`가 새 노드 | `before`는 다음 VDOM의 오른쪽 형제, 생성 의존성은 `orderChanges`가 처리 | 결과 배열 기준으로 잡으면 목표 트리와 무관한 이웃을 기준으로 삼거나 생성 의존성을 표현하지 못한다. |
+| 연속 삽입 / `before`가 새 노드 | `before`는 다음 VDOM의 오른쪽 형제, 생성 의존성은 정렬 단계(도겸)가 처리 | 결과 배열 기준으로 잡으면 목표 트리와 무관한 이웃을 기준으로 삼거나 생성 의존성을 표현하지 못한다. |
 | 이동 대상이 여러 개 | move 명령을 역순으로 만든다 | 기준 형제가 아직 이동하지 않았으면 이동 결과가 어긋난다. |
 | 양쪽 자식이 모두 빔 | `collectChildChanges`가 빈 배열을 반환한다 | 하위 함수를 호출하지 않는다. |
 | 변경 없음 | 빈 배열 | 변경 없는 노드에 명령을 만들지 않는다. |
@@ -541,12 +487,11 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 
 | 증상 | 먼저 볼 곳 |
 |---|---|
-| 연속 삽입 순서가 뒤집힘 | `collectChildChanges`의 `before`, `orderChanges`의 생성 의존성 |
-| 여러 항목 이동 후 순서가 깨짐 | `collectMoveChanges`의 역순 생성, `orderChanges`의 move→replace |
+| 연속 삽입 순서가 뒤집힘 | `collectChildChanges`의 `before`, 정렬 단계(도겸)의 생성 의존성 |
+| 여러 항목 이동 후 순서가 깨짐 | `collectMoveChanges`의 역순 생성 |
 | 변경 없는 자손의 `dom`이 비어 있음 | `collectNodeChanges`의 재귀, `linkNode` |
 | keyless 교환에서 `move`를 기대함 | 3.3의 keyless 규칙, DIFF-09 |
 | 같은 key인데 `replace`가 나옴 | 두 노드의 태그가 같은지, P1-CONF-03 |
-| 명령 순서가 예상과 다름 | `orderChanges`의 의존성 그래프 |
 
 ---
 
@@ -565,7 +510,6 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 | DIFF-09 | keyless 순서 교환은 `move`가 아니라 위치별 `update` |
 | NODE-COMMAND-01·02 | replace/update/재귀 분기, 변경 없는 자손 연결, 교체 하위 트리 미순회 |
 | MOVE-01~07 | 이동 없음, 순열 이동, 삽입·삭제 혼합, 대상·기준 형제 유효성 |
-| ORDER-01~05 | 생성→참조 의존성, remove 대상 기준 금지, move→replace 순서 |
 | CONF-03 (P1-CONF-03) | 중복 key, key가 바뀐 입력(remove + insert), 같은 key 태그 변경 규칙 |
 | IT-01~08 | 실제 `parseHTML → createSnapshot → diff → applyPatch` 연결 |
 
@@ -574,13 +518,7 @@ Diff가 수집한 명령은 **발견 순서**입니다. 그대로 Patch에 넘�
 
 ---
 
-## 8. 어려웠던 점 / 배운 점
-
-
-
----
-
-## 9. 읽는 사람을 위한 확인 질문
+## 8. 읽는 사람을 위한 확인 질문
 
 1. keyless 목록 `A B → B A`에서 어떤 명령이 만들어질까요? `move`가 아닌 이유는 무엇인가요? → 3.3, DIFF-09
 2. `A B C → B C A`에서 move 명령을 정방향으로 만들면 어떤 순서로 적용되어 실패할까요? 역순으로 만들면 왜 성공할까요? → 3.5, MOVE-02

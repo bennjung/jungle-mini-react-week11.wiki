@@ -6,7 +6,7 @@
 > **이 페이지의 범위:** `src/app/`, `src/main.ts`, `src/sample.ts`
 > 즉, **Diff·Create VDOM·Patch 코어를 제외한 나머지 앱 로직**입니다.
 >
-> **코어 설명:** [Diff — 찬](Phase1-Code-Explanation-chan) · [Snapshot — 벤](Phase1-Code-Explanation-bennjung) · [Patch — 엘디](Phase1-Code-Explanation-ldcldc)
+> **코어 설명:** [Diff — 찬](Phase1-Code-Explanation-chan) · [Snapshot — 승수](Phase1-Code-Explanation-bennjung) · [Patch — 도겸](Phase1-Code-Explanation-ldcldc)
 
 **한 문장 요약:** 코어가 "무엇이 달라졌는가"와 "어떻게 실제 DOM을 바꾸는가"를 담당한다면, 이 페이지의 코드는 **언제 코어를 호출하고, 결과를 어디에 저장하고, 실패하면 어디까지 되돌릴 것인가**를 담당합니다.
 

@@ -10,9 +10,9 @@ React의 핵심 메커니즘인 **Virtual DOM, Diff/Patch, Component, State, Hoo
 
 | 이름 | GitHub | Phase 1 담당 영역 (git 기록 기준 초안) |
 |---|---|---|
-| 찬 | @chan95821 | Diff 모듈 (매칭·변경 계산·이동·정렬) |
-| 벤 | @bennjung | 초기화·HTML 파싱, VDOM 스냅샷, 요구사항 문서 |
-| 엘디 | @ldcldc | UI 셸·테스트 환경, Patch |
+| 찬 | @chan95821 | Diff 모듈 (매칭·변경 계산·이동) |
+| 승수 | @bennjung | 초기화·HTML 파싱, VDOM 스냅샷, 요구사항 문서 |
+| 도겸 | @ldcldc | Patch, orderChanges(명령 정렬) |
 
 ## 문서 모아보기
 
