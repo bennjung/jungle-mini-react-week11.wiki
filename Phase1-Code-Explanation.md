@@ -10,7 +10,7 @@ Phase 1에서 각자가 구현한 **Virtual DOM 변환 · Diff · Patch · 편�
 
 | 멤버 | 구현 범위 | 핵심 설계 결정 (한 줄) | 읽기 좋은 포인트 | 문서 |
 |---|---|---|---|---|
-| 찬 | Diff 모듈 (매칭·변경 계산·이동·정렬) | key 매칭 + 명령 의존성 정렬로 "최소 변경" 보장 | 매칭·이동·정렬의 자연어 풀이와 실패 모드 | [읽기](Phase1-Code-Explanation-chan) |
+| 찬 | Diff 모듈 (매칭·변경 계산·이동) | key 매칭과 LIS 기반 최소 이동. 명령 실행 순서는 orderChanges(도겸)가 담당 | 매칭·이동·실패 모드의 자연어 풀이 | [읽기](Phase1-Code-Explanation-chan) |
 | 벤 | 초기화·HTML 파싱, VDOM 스냅샷(입력 상태 보존) | 작성 예정 | 작성 예정 | [읽기](Phase1-Code-Explanation-bennjung) |
 | 엘디 | UI 셸·테스트 환경, Patch(실제 DOM 반영) | 작성 예정 | 작성 예정 | [읽기](Phase1-Code-Explanation-ldcldc) |
 
