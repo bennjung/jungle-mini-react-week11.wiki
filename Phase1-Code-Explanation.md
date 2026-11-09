@@ -22,6 +22,10 @@ Phase 1에서 각자가 구현한 **Virtual DOM 변환 · Diff · Patch · 편�
 - [벤 — Phase 1 코드 설명](Phase1-Code-Explanation-bennjung) *(템플릿)*
 - [엘디 — Phase 1 코드 설명](Phase1-Code-Explanation-ldcldc) *(템플릿)*
 
+## 통합 브랜치 설명
+
+- [통합 임시 브랜치 — 앱 부수 로직](Phase1-Code-Explanation-integration) — Diff·Create VDOM·Patch 코어를 제외한 History·복원·Handler·앱 조립 흐름
+
 ## 읽는 순서 추천
 
 1. 먼저 각자 페이지의 **"핵심 흐름 (자연어)"** 만 읽기

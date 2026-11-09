@@ -5,6 +5,7 @@
 - [찬](Phase1-Code-Explanation-chan)
 - [벤](Phase1-Code-Explanation-bennjung)
 - [엘디](Phase1-Code-Explanation-ldcldc)
+- [통합 브랜치 — 앱 부수 로직](Phase1-Code-Explanation-integration)
 
 ## 🧩 Phase 2 — 요구사항 분석
 - [섹션 전체 보기](Phase2-Analysis)
