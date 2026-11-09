@@ -82,7 +82,7 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 ## 2. 핵심 개념 해석
 
 - **FunctionComponent**
-  - 함수형 컴포넌트를 감싸는 인스턴스입니다. component, `hooks` 배열, `mount()`, `update()`를 가집니다.
+  - 함수형 컴포넌트를 감싸는 **루트 인스턴스**입니다. component, `hooks` 배열, `mount()`, `update()`를 가집니다.
 
     ```text
     FunctionComponent 인스턴스
@@ -96,10 +96,9 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 
   - `mount()`는 첫 렌더링을 수행합니다. 컴포넌트 함수를 실행해 Hook slot을 초기화하고, 반환된 VDOM을 실제 화면에 반영합니다.
   - `update()`는 상태 변경 후 재렌더링을 수행합니다. 기존 `hooks` 배열을 유지한 채 컴포넌트 함수를 다시 실행하고, 새 VDOM을 이전 VDOM과 Diff/Patch합니다.
-  - `FunctionComponent` 인스턴스는 자신의 `hooks` 배열을 가집니다.
-    - 모든 컴포넌트를 `FunctionComponent`로 감싸는 해석이면 컴포넌트마다 `hooks` 배열이 하나씩 생깁니다.
-    - 현재 Phase 2 제약을 루트 전용으로 해석하면 `FunctionComponent` 인스턴스는 루트 하나이고, `hooks` 배열도 하나입니다.
-  - 컴포넌트의 출력은 VNode 하나일 수도, VNode 배열(형제 묶음)일 수도 있습니다.
+  - `mount()` / `update()`는 프레임워크 내부에서 호출합니다. 사용자 코드가 직접 호출하지 않습니다.
+  - `FunctionComponent` 인스턴스는 앱 전체에 **루트 하나**이고, `hooks` 배열도 하나입니다. 자식 컴포넌트는 FunctionComponent 인스턴스를 만들지 않고, 루트 렌더링 중 호출되는 순수 함수입니다.
+  - 컴포넌트의 출력은 VNode 하나 또는 VNode 배열이 될 수 있습니다. 배열 반환 허용 여부는 아직 확정하지 않고 5절에서 선택지로 논의합니다.
     - 예: `TodoItems`가 `li` 여러 개, `FormField`가 `label`+`input`, `TableRows`가 `tr` 여러 개를 반환
     - 배열을 허용하지 않으면 불필요한 wrapper 태그가 생길 수 있습니다.
 
@@ -124,7 +123,7 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
        │
        │ setCount(1) 호출
        ▼
-    State 변경 요청 + 재렌더링 예약
+    Hook queue에 변경 요청 저장 + 재렌더링 예약
        │
        ▼
     컴포넌트 함수 다시 실행 (Render)
@@ -136,13 +135,13 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
     바뀐 DOM만 Patch
     ```
 
-  - `setCount(1)`은 화면을 즉시 바꾸는 명령이 아니라, **State 변경과 다음 렌더링을 예약하는 요청**입니다. 실제 화면 반영은 Render → Diff → Patch 뒤에 일어납니다.
+  - `setCount(1)`은 화면을 즉시 바꾸는 명령이 아니라, Hook slot의 queue에 action을 넣고 다음 렌더링을 예약하는 요청입니다. 실제 화면 반영은 Render → Diff → Patch 뒤에 일어납니다.
 
   - `useMemo`와 `useEffect`도 값을 저장하지만 State는 아닙니다.
     - `useMemo` → 계산 결과 캐시
     - `useEffect` → 화면 갱신 후 실행할 일과 cleanup 정보
 
-  - 현재 Phase 2 해석에서는 루트 컴포넌트의 `useState` 값들이 앱 State가 되고, 자식 컴포넌트는 그 값을 props로 받습니다.
+  - Phase 2에서는 루트 컴포넌트의 `useState` 값들이 앱 State가 되고, 자식 컴포넌트는 그 값을 props로 받습니다.
 
 - **Hooks (useState/useEffect/useMemo)**
   - Hook은 컴포넌트 함수가 매 렌더링마다 새로 실행되어도 상태·효과·캐시를 기억하게 해주는 API입니다.
@@ -185,10 +184,48 @@ hooks = [state, state, effect]
 
 다음 렌더링에서 호출 순서가 달라지면 같은 칸을 찾지 못합니다. 그래서 Hook은 항상 같은 순서로 호출되어야 합니다.
 
+### `useEffect` / `useMemo` 요약
+
+| Hook | 실행 시점 | 목적 | 의존성 |
+|---|---|---|---|
+| `useEffect` | Render/Commit 이후 | 타이머·구독·DOM 조작 같은 부수효과 | deps가 바뀌면 cleanup 후 재실행, `[]`이면 mount 1회, 없으면 매 렌더 |
+| `useMemo` | Render 중 | 계산 결과 캐시 | deps가 같으면 이전 값 재사용, 다르면 재계산 |
+
+#### `useEffect`
+
+```ts
+useEffect(() => {
+  const id = setInterval(() => {
+    console.log('1초');
+  }, 1000);
+
+  return () => clearInterval(id);
+}, []);
+```
+
+- 렌더링 결과를 계산하는 Hook이 아니라, **화면 갱신 후 실행할 일**을 등록하는 Hook입니다.
+- 렌더링 중에는 콜백을 등록만 하고, DOM Commit 이후 실행합니다.
+- cleanup 함수는 다음 effect 전이나 unmount 때 실행합니다.
+- effect 안에서 `setState`를 호출하면 새 렌더링을 예약할 수 있습니다.
+
+#### `useMemo`
+
+```ts
+const visibleItems = useMemo(() => {
+  return items.filter(item => item.includes(keyword));
+}, [items, keyword]);
+```
+
+- 의존성이 같으면 이전 계산 결과를 재사용합니다.
+- 의존성이 바뀌면 Render 중 다시 계산합니다.
+- State가 아니며, 스스로 렌더링을 일으키지 않습니다.
+- 비싼 계산이나 참조 identity 유지가 필요할 때 사용합니다.
+- 콜백은 순수해야 하며, `setState`나 API 호출 같은 side effect를 넣지 않습니다.
+
 ## 3. 제약조건 해석
 
 - **"Hook은 최상위 컴포넌트에서만"**
-  - 원문의 “최상위 컴포넌트”를 State 줄의 “(루트 컴포넌트)”와 같은 의미로 해석했습니다.
+  - 원문의 “최상위 컴포넌트”를 State 줄의 “(루트 컴포넌트)”와 같은 의미로 확정했습니다.
   - Hook은 루트 컴포넌트에서만 사용하고, 자식 컴포넌트는 Hook 없이 props만 사용합니다.
   - 따라서 `FunctionComponent` 인스턴스와 `hooks` 배열은 루트 하나만 둡니다.
   - 컴포넌트 함수는 App, Header, TodoList, TodoItem, Footer처럼 여러 개일 수 있지만, 루트 App이 렌더링될 때 호출되어 각자의 VDOM 조각을 반환합니다.
@@ -210,6 +247,22 @@ hooks = [state, state, effect]
   - 자식은 State를 가지지 않으므로 같은 props에 대해 같은 VDOM을 반환하는 순수 함수로 작성합니다.
   - 이 해석에서도 `FunctionComponent` 인스턴스는 루트 하나이고, 컴포넌트 함수는 여러 개입니다.
 
+- **Hook slot 저장 제약**
+  - 루트 `FunctionComponent`의 `hooks` 배열은 Hook 호출 순서별 slot 저장소입니다.
+  - `useState`, `useEffect`, `useMemo` 호출 하나가 slot 하나를 차지합니다.
+  - 렌더링을 시작할 때 cursor는 0부터 시작하고, Hook 호출 순서대로 slot을 읽습니다.
+  - `useState` slot은 현재 값, setter, 업데이트 queue를 가집니다.
+  - `useEffect` slot은 의존성, cleanup, 실행 정보를 가집니다.
+  - `useMemo` slot은 의존성, 이전 계산 결과를 가집니다.
+  - setter는 특정 Hook slot에 귀속되며 다른 slot과 공유하지 않습니다.
+
+- **Hook 배열 크기 검사 제약**
+  - 첫 렌더링에서는 cursor가 가리키는 slot이 없으면 초기값으로 생성합니다.
+  - 업데이트 렌더링에서 slot이 없으면 “이전 렌더보다 Hook이 많다”는 오류를 냅니다.
+  - 컴포넌트 렌더링이 끝난 뒤 `cursor !== hooks.length`이면 “Hook이 줄었다”는 오류를 냅니다.
+  - 같은 위치의 Hook 종류(kind)가 다르면 Hook 순서 변경 오류를 냅니다.
+  - 조건문·반복문·early return으로 Hook 개수나 순서가 바뀌면 허용하지 않습니다.
+
 ## 4. 내가 생각하는 구현 방향
 
 > 아직 확정된 설계가 아닌 개인 스케치입니다.
@@ -223,8 +276,9 @@ hooks = [state, state, effect]
 
 2. **컴포넌트 API와 identity**
    - props, `props.children`, event callback prop의 형태를 정합니다.
-   - `FunctionComponent` 인스턴스를 루트 하나로 둘지, 컴포넌트마다 둘지 정합니다.
+   - `FunctionComponent` 인스턴스는 루트 하나로 두고, 자식은 순수 함수로 둡니다.
    - 이전 VDOM과 새 VDOM을 key/type/position 중 무엇으로 대응시킬지 정합니다.
+   - `mount()` / `update()`는 사용자 코드가 아니라 프레임워크 내부에서 호출합니다.
 
 3. **Render pipeline**
    - `mount()`: 컴포넌트 실행 → VDOM 생성 → 실제 DOM 반영
@@ -232,12 +286,12 @@ hooks = [state, state, effect]
    - 현재 VDOM과 실제 영역 container를 어디에 보관할지 정합니다.
 
 4. **Hook 저장 구조**
-   - `hooks` 배열을 Hook 호출 순서별 slot + cursor로 사용합니다.
+   - 루트 `FunctionComponent`의 `hooks` 배열을 Hook 호출 순서별 slot + cursor로 사용합니다.
    - `useState`/`useEffect`/`useMemo`가 각각 어떤 정보를 slot에 저장할지 정합니다.
 
 5. **State 갱신**
-   - setter가 slot 값을 갱신하고 `update()`를 예약하는 흐름을 구현합니다.
-   - 즉시 렌더링/Batching, 함수형 업데이터, 같은 값일 때 생략 여부를 정합니다.
+   - setter가 Hook slot의 queue에 action을 넣고 `update()`를 예약하는 흐름을 구현합니다.
+   - Batching 여부, 함수형 업데이터, 같은 값일 때 생략 여부를 정합니다.
 
 6. **Event system**
    - `props.onClick` 같은 callback을 실제 DOM 이벤트에 연결합니다.
@@ -255,7 +309,7 @@ hooks = [state, state, effect]
 ### 구현 상세 메모
 
 - Hook: `hooks` 배열은 Hook 호출 순서별 slot + cursor입니다. 렌더링을 시작할 때 cursor는 0부터 시작합니다.
-- Hook: `useState` 초기값은 첫 렌더링에만 사용하고, setter는 slot 값을 갱신한 뒤 `update()`를 예약합니다.
+- Hook: `useState` 초기값은 첫 렌더링에만 사용하고, setter는 Hook slot의 queue에 action을 넣은 뒤 `update()`를 예약합니다.
 - Hook: `useEffect`와 `useMemo` slot에는 각각 의존성·cleanup 정보와 이전 계산 결과를 저장합니다.
 - VNode: 컴포넌트가 배열을 반환하면 부모 `childNodes`에 평탄화해 넣습니다. `null`/`false`/문자열/key 처리 규칙이 필요합니다.
 - 생성 API: `h()`와 직접 호출을 비교하고, JSX를 쓰려면 `jsxFactory` 같은 빌드 변환 설정이 필요합니다.
@@ -315,15 +369,12 @@ hooks = [state, state, effect]
 
 ### State와 Hook의 범위
 
-- “최상위 컴포넌트”가 앱 전체의 루트 하나만을 뜻하는가?
-- 아니면 각 컴포넌트의 최상위 레벨에서 State와 Hook을 허용하는가?
-- Hook을 루트에서만 쓸 경우, 자식은 정말 Hook 없이 props만 사용하는 순수 함수인가?
-- Hook 호출 순서가 바뀌거나 조건문 안에서 호출되면 어떻게 처리하는가?  
-  오류, 경고, 무시 중 무엇인가?
+- State와 Hook은 루트 컴포넌트에서만 사용하는 것으로 확정했습니다. (3절 참고)
+- 남은 질문: Hook 호출 순서가 바뀌거나 조건문 안에서 호출되면 오류·경고·무시 중 무엇으로 처리하는가?
 
 ### 상태 변경
 
-- `setState` 호출 후 즉시 렌더링하는가, 예약 후 한 번에 처리하는가?
+- setter는 Hook slot의 queue에 action을 넣고 `update()`를 예약하는 것으로 확정했습니다.
 - 한 이벤트에서 `setState`를 여러 번 호출하면 Batching하는가?
 - 같은 값을 설정하면 렌더링을 생략하는가?
 - `setState(prev => next)` 같은 함수형 업데이터를 지원하는가?
