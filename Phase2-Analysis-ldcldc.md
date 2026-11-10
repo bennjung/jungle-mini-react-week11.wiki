@@ -1,6 +1,8 @@
 # Phase 2 요구사항 분석 — 엘디 (ldcldc)
 
 > 요구사항 원문: `resc/phase2.md`
+> 팀 통합본: [Phase 2 요구사항 분석 — 팀 통합](Phase2-Analysis-integration)
+> 이 문서는 **요구사항 해석까지만** 다룹니다. 설계 결정과 구현 순서는 [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)에서 정리합니다.
 
 ## 용어
 
@@ -29,11 +31,9 @@ Phase 2 문서에서 사용하는 용어를 먼저 정리합니다.
 - 함수가 매번 다시 실행되어도 기억해야 하는 값, 화면 갱신 후 실행할 작업, 계산 결과 캐시를 선언할 수 있어야 한다.
 - 개발자는 DOM을 직접 조작하지 않고, 데이터와 함수로 UI를 표현하고 싶어 한다.
 
-### 가장 먼저 정할 기본 계약 — 컴포넌트의 입력과 출력
+### 요구사항에서 정하지 않은 것 — 컴포넌트의 입력과 출력
 
-Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 먼저 정해야 합니다.
-
-> **확인 필요:** 아래 컴포넌트 입력·출력·children·이벤트 전달·호출 문법은 `resc/phase2.md`에 구체적으로 명시되어 있지 않습니다. 팀 합의로 확정해야 합니다.
+아래 컴포넌트 입력·출력·children·이벤트 전달·호출 문법은 `resc/phase2.md`에 구체적으로 명시되어 있지 않습니다. 요구사항 분석에서는 확정하지 않고 설계에서 정합니다. → [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)
 
 | 항목 | 정해야 할 내용 |
 |---|---|
@@ -58,7 +58,7 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 | 생명주기 | 초기 렌더링, 수동 Patch | mount / update / effect | “처음 그려짐”과 “다시 그려짐” 이후 해야 할 일이 생김 |
 | VDOM 갱신 | Snapshot vs 다음 Snapshot Diff | 이전 Render VDOM vs 새 Render VDOM Diff → Patch | Phase 1의 Diff/Patch를 그대로 재사용 |
 | 이벤트 | 거의 없음 | 클릭·입력 등 이벤트 props | “동작하는 웹 페이지”가 되려면 사용자 입력이 상태를 바꿔야 함 |
-| History/편집기 | HTML 원문과 VDOM 스냅샷 저장 | 상태·Hook 상태·렌더 결과를 어떻게 저장할지 새로 결정 | Phase 1의 History는 HTML 편집기 기준이라 컴포넌트 상태와 바로 호환되지 않음 |
+| History/편집기 | HTML 원문과 VDOM 스냅샷 저장 | Phase 2 범위에서 제외 (코어만 재사용) | Phase 1 History는 HTML 편집기 기준이라 Phase 2 요구사항과 별개 |
 | 테스트 초점 | DOM Snapshot·Diff·Patch | mount/update, Hook 순서, 상태 전파, effect, 이벤트 | 검증 대상이 “화면 조작”에서 “컴포넌트 생명주기”로 확장 |
 
 ### 재사용 경계
@@ -74,7 +74,7 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 #### 그대로 재사용하기 어려운 것
 
 - **HTML 편집기 중심 흐름**: Phase 1은 “사람이 HTML을 고치고 Patch”가 중심입니다. Phase 2는 “컴포넌트 함수가 UI를 만들고 상태가 바뀌면 자동 갱신”이 중심입니다.
-- **Phase 1 History**: HTML 원문과 VDOM 데이터를 저장하는 구조라, Phase 2의 Hook 상태·컴포넌트 렌더 결과와 바로 호환되지 않습니다. History 유지 여부부터 확인해야 합니다.
+- **Phase 1 History**: Phase 2의 필수 요구사항이 아닙니다. History 통합은 Phase 2 범위에서 제외합니다. Phase 1 페이지를 별도 데모로 유지할지는 설계·제품 결정입니다.
 - **Phase 1 Snapshot**: 실제 DOM을 읽어 VDOM을 만드는 경로는 Phase 2 앱 UI의 주 경로가 아닙니다. 테스트·초기 샘플용으로만 남을 수 있습니다.
 
 > 한 줄 요약: Phase 1은 “HTML을 VDOM으로 바꿔 Diff/Patch하는 도구”였고, Phase 2는 “함수와 상태로 VDOM을 만들고, 상태 변화가 자동으로 Diff/Patch를 일으키는 앱”으로 넘어가는 단계입니다.
@@ -82,10 +82,10 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 ## 2. 핵심 개념 해석
 
 - **FunctionComponent**
-  - 함수형 컴포넌트를 감싸는 **루트 인스턴스**입니다. component, `hooks` 배열, `mount()`, `update()`를 가집니다.
+  - 함수형 컴포넌트를 감싸고 component, `hooks` 배열, `mount()`, `update()`를 제공하는 클래스입니다.
 
     ```text
-    FunctionComponent 인스턴스
+    FunctionComponent
     ├─ component: 화면을 구성하는 컴포넌트 함수
     ├─ hooks: []
     ├─ mount()
@@ -94,11 +94,10 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
 
     `component`는 `App`, `Counter`, `TodoList`처럼 화면 일부를 구성하는 함수 중 하나를 가리킵니다.
 
-  - `mount()`는 첫 렌더링을 수행합니다. 컴포넌트 함수를 실행해 Hook slot을 초기화하고, 반환된 VDOM을 실제 화면에 반영합니다.
+  - `mount()`는 첫 렌더링을 수행합니다. 컴포넌트 함수를 실행하고, 반환된 VDOM을 실제 화면에 반영합니다.
   - `update()`는 상태 변경 후 재렌더링을 수행합니다. 기존 `hooks` 배열을 유지한 채 컴포넌트 함수를 다시 실행하고, 새 VDOM을 이전 VDOM과 Diff/Patch합니다.
-  - `mount()` / `update()`는 프레임워크 내부에서 호출합니다. 사용자 코드가 직접 호출하지 않습니다.
-  - `FunctionComponent` 인스턴스는 앱 전체에 **루트 하나**이고, `hooks` 배열도 하나입니다. 자식 컴포넌트는 FunctionComponent 인스턴스를 만들지 않고, 루트 렌더링 중 호출되는 순수 함수입니다.
-  - 컴포넌트의 출력은 VNode 하나 또는 VNode 배열이 될 수 있습니다. 배열 반환 허용 여부는 아직 확정하지 않고 5절에서 선택지로 논의합니다.
+  - `FunctionComponent` 인스턴스를 몇 개 만들지, `mount()` / `update()`를 누가 호출하는지는 요구사항이 아니라 설계에서 정합니다. → [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)
+  - 컴포넌트의 출력 형태(VNode 하나 또는 배열)도 요구사항에 명시되어 있지 않습니다. 배열 반환은 5절의 선택지로 남기고, 최종 결정은 설계에서 합니다.
     - 예: `TodoItems`가 `li` 여러 개, `FormField`가 `label`+`input`, `TableRows`가 `tr` 여러 개를 반환
     - 배열을 허용하지 않으면 불필요한 wrapper 태그가 생길 수 있습니다.
 
@@ -123,7 +122,7 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
        │
        │ setCount(1) 호출
        ▼
-    Hook queue에 변경 요청 저장 + 재렌더링 예약
+    State 변경 + 재렌더링 예약
        │
        ▼
     컴포넌트 함수 다시 실행 (Render)
@@ -135,7 +134,8 @@ Phase 2 요구사항을 구현하려면 컴포넌트의 기본 계약을 가장 
     바뀐 DOM만 Patch
     ```
 
-  - `setCount(1)`은 화면을 즉시 바꾸는 명령이 아니라, Hook slot의 queue에 action을 넣고 다음 렌더링을 예약하는 요청입니다. 실제 화면 반영은 Render → Diff → Patch 뒤에 일어납니다.
+  - `setCount(1)`은 화면을 즉시 바꾸는 명령이 아니라, 다음 렌더링에 새 State를 반영하고 자동 갱신을 예약하는 요청입니다. 실제 화면 반영은 Render → Diff → Patch 뒤에 일어납니다.
+  - queue·scheduler, 동기·비동기, 같은 값 생략 여부는 설계에서 정합니다.
 
   - `useMemo`와 `useEffect`도 값을 저장하지만 State는 아닙니다.
     - `useMemo` → 계산 결과 캐시
@@ -191,6 +191,8 @@ hooks = [state, state, effect]
 | `useEffect` | Render/Commit 이후 | 타이머·구독·DOM 조작 같은 부수효과 | deps가 바뀌면 cleanup 후 재실행, `[]`이면 mount 1회, 없으면 매 렌더 |
 | `useMemo` | Render 중 | 계산 결과 캐시 | deps가 같으면 이전 값 재사용, 다르면 재계산 |
 
+> `useEffect`와 `useMemo`의 의존성 비교는 `Object.is`를 기본으로 합니다.
+
 #### `useEffect`
 
 ```ts
@@ -205,7 +207,8 @@ useEffect(() => {
 
 - 렌더링 결과를 계산하는 Hook이 아니라, **화면 갱신 후 실행할 일**을 등록하는 Hook입니다.
 - 렌더링 중에는 콜백을 등록만 하고, DOM Commit 이후 실행합니다.
-- cleanup 함수는 다음 effect 전이나 unmount 때 실행합니다.
+- cleanup 함수는 다음 effect 전에 실행합니다.
+- unmount cleanup은 원문에 `unmount()`가 없으므로 Phase 2 필수가 아닙니다. 필요하면 설계에서 제거 경로와 함께 정합니다.
 - effect 안에서 `setState`를 호출하면 새 렌더링을 예약할 수 있습니다.
 
 #### `useMemo`
@@ -225,19 +228,18 @@ const visibleItems = useMemo(() => {
 ## 3. 제약조건 해석
 
 - **"Hook은 최상위 컴포넌트에서만"**
-  - 원문의 “최상위 컴포넌트”를 State 줄의 “(루트 컴포넌트)”와 같은 의미로 확정했습니다.
+  - 원문의 “최상위 컴포넌트”를 State 줄의 “(루트 컴포넌트)”와 같은 의미로 해석합니다.
   - Hook은 루트 컴포넌트에서만 사용하고, 자식 컴포넌트는 Hook 없이 props만 사용합니다.
-  - 따라서 `FunctionComponent` 인스턴스와 `hooks` 배열은 루트 하나만 둡니다.
-  - 컴포넌트 함수는 App, Header, TodoList, TodoItem, Footer처럼 여러 개일 수 있지만, 루트 App이 렌더링될 때 호출되어 각자의 VDOM 조각을 반환합니다.
+  - 컴포넌트 함수는 App, Header, TodoList, TodoItem, Footer처럼 여러 개일 수 있지만, State와 Hook을 소유하는 루트는 App 하나입니다.
+  - `FunctionComponent` 인스턴스를 몇 개 만들지는 요구사항이 아니라 설계 선택입니다. 우리 설계는 루트 하나를 선택합니다. → [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)
 
     ```text
-    FunctionComponent 인스턴스
-    └─ App
-       ├─ Header(props)
-       ├─ TodoList(props)
-       │  ├─ TodoItem(props)
-       │  └─ TodoItem(props)
-       └─ Footer(props)
+    App (루트 컴포넌트, State/Hook 소유)
+    ├─ Header(props)
+    ├─ TodoList(props)
+    │  ├─ TodoItem(props)
+    │  └─ TodoItem(props)
+    └─ Footer(props)
     ```
 
 - **"State는 루트에서만 관리, 자식은 순수 함수(Lifting State Up)"**
@@ -245,106 +247,27 @@ const visibleItems = useMemo(() => {
   - 자식 컴포넌트는 props만 읽고, 자식에서 발생한 이벤트는 부모가 내려준 callback props를 통해 루트 State 변경을 요청합니다.
   - State 변경 → 루트 update → App과 자식 컴포넌트 함수 재실행 → 새 VDOM → Diff/Patch 순서로 반영합니다.
   - 자식은 State를 가지지 않으므로 같은 props에 대해 같은 VDOM을 반환하는 순수 함수로 작성합니다.
-  - 이 해석에서도 `FunctionComponent` 인스턴스는 루트 하나이고, 컴포넌트 함수는 여러 개입니다.
+  - 컴포넌트 함수는 여러 개이고, State를 소유하는 루트는 App 하나입니다.
 
-- **Hook slot 저장 제약**
-  - 루트 `FunctionComponent`의 `hooks` 배열은 Hook 호출 순서별 slot 저장소입니다.
-  - `useState`, `useEffect`, `useMemo` 호출 하나가 slot 하나를 차지합니다.
-  - 렌더링을 시작할 때 cursor는 0부터 시작하고, Hook 호출 순서대로 slot을 읽습니다.
-  - `useState` slot은 현재 값, setter, 업데이트 queue를 가집니다.
-  - `useEffect` slot은 의존성, cleanup, 실행 정보를 가집니다.
-  - `useMemo` slot은 의존성, 이전 계산 결과를 가집니다.
-  - setter는 특정 Hook slot에 귀속되며 다른 slot과 공유하지 않습니다.
+- **Hook 저장 구조와 검사**
+  - 요구사항 경계: `hooks` 배열은 Hook 호출 기록을 호출 순서대로 저장하고, 각 Hook 호출은 독립된 저장 공간을 가집니다.
+  - Hook 호출 순서는 렌더링마다 안정적이어야 하며, 조건문·반복문·early return으로 순서가 바뀌는 사용은 지원하지 않습니다.
+  - slot 구조, cursor, kind 검사, 배열 크기 검사, 오류 정책은 설계에서 정합니다. → [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)
 
-- **Hook 배열 크기 검사 제약**
-  - 첫 렌더링에서는 cursor가 가리키는 slot이 없으면 초기값으로 생성합니다.
-  - 업데이트 렌더링에서 slot이 없으면 “이전 렌더보다 Hook이 많다”는 오류를 냅니다.
-  - 컴포넌트 렌더링이 끝난 뒤 `cursor !== hooks.length`이면 “Hook이 줄었다”는 오류를 냅니다.
-  - 같은 위치의 Hook 종류(kind)가 다르면 Hook 순서 변경 오류를 냅니다.
-  - 조건문·반복문·early return으로 Hook 개수나 순서가 바뀌면 허용하지 않습니다.
+## 4. 설계로 넘긴 항목
 
-## 4. 내가 생각하는 구현 방향
+아래 항목은 요구사항 분석에서 확정하지 않고 [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)에서 정합니다.
 
-> 아직 확정된 설계가 아닌 개인 스케치입니다.
+- `FunctionComponent` 인스턴스 수와 `mount()` / `update()` 호출 주체
+- Hook slot의 구체적 형태, cursor, kind·배열 크기 검사, 오류 정책
+- `setState` 호출 구조, 동기·비동기, 같은 값 생략, Batching 경계
+- 컴포넌트 반환 형태(단일 VNode·배열), children flatten, key, `h()`/JSX
+- 컴포넌트 identity/key, 이벤트 prop·위임, controlled input
+- `useEffect`/`useMemo` 실행 시점, cleanup 저장, 의존성 비교 구현
+- 최종 데모 페이지 선택
+- Phase 1 페이지를 별도 데모로 유지할지
 
-### 구현 순서
-
-1. **VNode 생성과 컴포넌트 출력 계약**
-   - 컴포넌트가 VNode 하나 또는 배열을 반환할 수 있는지 정합니다.
-   - `h(type, props, ...children)`로 통일할지, JSX 변환 설정을 둘지 정합니다.
-   - children flatten, `null`/`false`/문자열 처리, key 위치를 정합니다.
-
-2. **컴포넌트 API와 identity**
-   - props, `props.children`, event callback prop의 형태를 정합니다.
-   - `FunctionComponent` 인스턴스는 루트 하나로 두고, 자식은 순수 함수로 둡니다.
-   - 이전 VDOM과 새 VDOM을 key/type/position 중 무엇으로 대응시킬지 정합니다.
-   - `mount()` / `update()`는 사용자 코드가 아니라 프레임워크 내부에서 호출합니다.
-
-3. **Render pipeline**
-   - `mount()`: 컴포넌트 실행 → VDOM 생성 → 실제 DOM 반영
-   - `update()`: 기존 hooks 유지 → 컴포넌트 재실행 → Diff → Patch
-   - 현재 VDOM과 실제 영역 container를 어디에 보관할지 정합니다.
-
-4. **Hook 저장 구조**
-   - 루트 `FunctionComponent`의 `hooks` 배열을 Hook 호출 순서별 slot + cursor로 사용합니다.
-   - `useState`/`useEffect`/`useMemo`가 각각 어떤 정보를 slot에 저장할지 정합니다.
-
-5. **State 갱신**
-   - setter가 Hook slot의 queue에 action을 넣고 `update()`를 예약하는 흐름을 구현합니다.
-   - Batching 여부, 함수형 업데이터, 같은 값일 때 생략 여부를 정합니다.
-
-6. **Event system**
-   - `props.onClick` 같은 callback을 실제 DOM 이벤트에 연결합니다.
-   - 핸들러 교체·제거, 이벤트 위임, controlled input의 커서/포커스 유지 방식을 정합니다.
-
-7. **`useEffect` / `useMemo`**
-   - `useEffect`: Patch 이후 실행 시점, 의존성 비교, cleanup 시점을 정합니다.
-   - `useMemo`: 의존성 비교와 캐시 재사용 조건을 정합니다.
-
-8. **Phase 1 통합과 검증**
-   - 컴포넌트 VDOM을 기존 Diff/Patch와 연결하고 DOM 참조 연결 시점을 확인합니다.
-   - Phase 1 편집기/History 유지 여부를 정합니다.
-   - Hook 규칙 위반·렌더 오류·테스트·최종 데모를 정리합니다.
-
-### 구현 상세 메모
-
-- Hook: `hooks` 배열은 Hook 호출 순서별 slot + cursor입니다. 렌더링을 시작할 때 cursor는 0부터 시작합니다.
-- Hook: `useState` 초기값은 첫 렌더링에만 사용하고, setter는 Hook slot의 queue에 action을 넣은 뒤 `update()`를 예약합니다.
-- Hook: `useEffect`와 `useMemo` slot에는 각각 의존성·cleanup 정보와 이전 계산 결과를 저장합니다.
-- VNode: 컴포넌트가 배열을 반환하면 부모 `childNodes`에 평탄화해 넣습니다. `null`/`false`/문자열/key 처리 규칙이 필요합니다.
-- 생성 API: `h()`와 직접 호출을 비교하고, JSX를 쓰려면 `jsxFactory` 같은 빌드 변환 설정이 필요합니다.
-
-### AI 활용과 분업 — 제안
-
-> 설계는 사람이, 구현은 AI가, 검증은 테스트와 사람이 맡는 방식입니다.  
-> AI에게는 “결정”이 아니라 “고정된 계약의 구현”을 맡깁니다.
-
-| 단계 | 사람이 설계 | AI에 맡길 구현 | 사람이 검증 |
-|---|---|---|---|
-| 1. VNode 생성·출력 계약 | VNode 하나/배열, `h()` vs JSX, children/key/flatten 규칙 | `h()`, VNode 정규화, flatten, 테스트 scaffold | 반환값·children·key |
-| 2. 컴포넌트 API·identity | props/children/event prop, FunctionComponent 범위, key/type/position 대응 | FunctionComponent 뼈대, identity helper, 테스트 | 목록 이동·key 유지 |
-| 3. Render pipeline | `mount()`/`update()` 의미, VDOM 보관 위치, Diff/Patch 호출 시점 | pipeline 연결, VDOM 저장, 테스트 | 렌더 중복·DOM 참조 |
-| 4. Hook 저장 구조 | slot 저장 정보, root-only vs 컴포넌트별, Hook 규칙 | hooks 배열·cursor, useState, slot 구조, 테스트 | 호출 순서·초기값 |
-| 5. State 갱신 | 즉시 렌더링 vs Batching, 함수형 updater, equality | update queue/scheduler, setter, 테스트 | 연속 setState·stale 값 |
-| 6. Event system | 이벤트 prop 이름, 위임 여부, handler 교체/제거 | listener attach/detach, event mapping, 테스트 | focus/커서/cleanup |
-| 7. `useEffect` / `useMemo` | 실행 시점·cleanup·의존성 비교, memo 기준 | effect queue, dependency compare, memo cache, 테스트 | mount/update/cleanup |
-| 8. Phase 1 통합·검증 | History/편집기 유지 여부, 최종 데모, 수용 기준 | Diff/Patch 연결, 리팩터링, 테스트, 엣지 케이스 | 최종 화면·이력·데모 |
-
-**AI에게 맡기면 안 되는 것**
-
-- 공개 API 이름·반환 타입
-- State 소유 범위와 Hook 사용 범위
-- 컴포넌트 identity / key 정책
-- Batching·effect 실행 시점 같은 타이밍 계약
-- 오류 처리 정책
-- Phase 1 History/편집기 유지 여부
-- 최종 수용 기준
-
-**AI에게 맡길 때 작업 단위**
-
-- 한 번에 한 모듈 또는 한 파일
-- 인터페이스, 수정 금지 범위, 테스트, 완료 조건을 함께 전달
-- 예: “`src/vdom/h.ts`만 구현, 공개 API 변경 금지, `h.test.ts` 통과”
+> Phase 1 History 통합은 Phase 2 요구사항 범위에서 제외합니다.
 
 ## 5. 의문점 / 토론 거리
 
@@ -360,9 +283,11 @@ const visibleItems = useMemo(() => {
 - 자식은 `props.children`으로 전달하는가?
 - 이벤트 콜백은 `props.onClick`처럼 전달하는가?
 
+> 컴포넌트 반환 형태는 설계안에서 VNode 배열 허용(B안)으로 제안했습니다. → [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc)
+
 ### 컴포넌트 정체성
 
-- 다시 렌더링할 때 이전 VDOM과 새 VDOM을 무엇으로 대응시키는가?  
+- 다시 렌더링할 때 이전 VDOM과 새 VDOM을 무엇으로 대응시키는가?
   위치, key, 컴포넌트 함수 identity 중 무엇을 기준으로 하는가?
 - 목록 순서가 바뀌어도 같은 컴포넌트의 DOM을 재사용해야 하는가?
 - key는 VDOM 노드에 두는가, 컴포넌트 호출부에 두는가?
@@ -374,7 +299,8 @@ const visibleItems = useMemo(() => {
 
 ### 상태 변경
 
-- setter는 Hook slot의 queue에 action을 넣고 `update()`를 예약하는 것으로 확정했습니다.
+- `setState`가 다음 렌더링에 상태를 반영하고 자동 갱신을 일으키는 것은 요구사항입니다.
+- queue·scheduler, 동기·비동기 방식은 설계에서 정합니다.
 - 한 이벤트에서 `setState`를 여러 번 호출하면 Batching하는가?
 - 같은 값을 설정하면 렌더링을 생략하는가?
 - `setState(prev => next)` 같은 함수형 업데이터를 지원하는가?
@@ -393,29 +319,35 @@ const visibleItems = useMemo(() => {
 - mount 후 언제 실행하는가?
 - update 후 DOM Patch가 끝난 뒤 실행하는가?
 - 의존성 배열이 없을 때와 빈 배열일 때의 의미는 무엇인가?
-- cleanup은 다음 effect 전에 실행하는가, unmount 때 실행하는가?
+- cleanup은 다음 effect 전에 실행한다. unmount cleanup을 범위에 포함하는가? (원문에 `unmount()` 없음)
 - effect 안에서 `setState`를 호출하면 다시 렌더링을 예약하는가?
 - effect 실행 중 오류가 나면 어떻게 처리하는가?
 
 ### `useMemo`
 
 - 의존성이 같으면 이전 계산 결과를 재사용하는가?
-- 의존성 비교는 참조 비교인가, 얕은 비교인가?
+- 의존성 비교는 `Object.is`를 기본으로 한다. 구현 방식만 설계에서 정한다.
 - `useMemo`는 성능 최적화일 뿐 값의 정확성을 보장하지 않는다는 점을 문서화할 것인가?
 
 ### Phase 1 UI·History와의 관계
 
-- Phase 1의 HTML 편집기와 History를 Phase 2 앱에도 남기는가?
-- 아니면 Phase 1은 개발용 테스트 화면이고, Phase 2는 별도 동작 앱인가?
-- Phase 2에서도 뒤로가기·앞으로가기가 필요한가?
-- 필요하다면 State와 Hook 상태를 History에 어떻게 저장할 것인가?
+- Phase 1의 HTML 편집기와 History는 Phase 2 필수 요구사항이 아닙니다.
+- Phase 2 앱은 Phase 1 편집기와 별개의 사용자 흐름으로 봅니다.
+- History 통합은 Phase 2 범위에서 제외합니다.
+- Phase 1 페이지를 별도 데모로 유지할지는 설계·제품 결정입니다.
 
 ### 최종 데모
 
-- “동작하는 웹 페이지”를 무엇으로 증명하는가?  
+- “동작하는 웹 페이지”를 무엇으로 증명하는가?
   카운터, Todo 목록, 폼, 타이머 중 무엇인가?
 - 어떤 사용자 입력과 상태 변화를 필수 수용 기준으로 삼는가?
 
 ## 6. 예상 엣지 케이스
 
-- 작성 예정
+- 여러 상태: 한 상태를 변경해도 다른 상태는 섞이거나 초기화되지 않고 기존 값을 유지한다.
+- 같은 값으로 변경: 표시되는 상태는 유지된다. 갱신 생략을 필수로 보장할지는 정하지 않는다.
+- 연속 변경: 상태 변경이 이어질 때 최종 상태와 화면이 일치해야 한다.
+- 자식 `props`: 최상위 상태가 변경될 때 그 값을 사용하는 자식 화면도 갱신된다.
+- Hook 의존성: `useEffect`와 `useMemo`에서 의존하는 값이 바뀌지 않거나 바뀌는 경우를 각각 다룬다.
+- 화면 변경이 없는 경우: 상태는 변경됐지만 결과 화면이 같을 때 Phase 1의 변경 없음 처리를 유지한다.
+- Hook 순서: 조건문·반복문·early return으로 Hook 순서가 바뀌면 올바른 상태를 보장하지 않는다.
