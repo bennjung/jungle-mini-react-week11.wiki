@@ -12,8 +12,13 @@ Phase 2 구현 전에 각자가 제안하는 설계 초안을 모으는 섹션�
 | 찬 | [Phase 2 설계안 — 찬](Phase2-Design-chan) | 초안 |
 | 승수 | [Phase 2 설계안 — 승수](Phase2-Design-bennjung) | 초안 |
 | 도겸 | [Phase 2 설계안 — 도겸](Phase2-Design-ldcldc) | 초안 |
+| 통합 | [Phase 2 설계 통합안 — 비교·병합 후보](Phase2-Design-merged) | 병합 후보·미승인 |
 | 레이아웃 | [Phase 2 설계안 — 레이아웃](Phase2-Design-layout) | 초안 |
 | 메인 페이지 | [Phase 2 설계안 — 메인 페이지](Phase2-Design-main-page) | 초안 |
+
+### 작성 방식의 최신 논의
+
+찬 설계안은 **1차 목표를 `h()` 기반 핵심 기능 완성**, **HTML → VDOM 번역기를 후속 목표**로 변경했다. 기존 HTML·tagged template·임시 표식 논의는 후속 검토 자료다. 상세 내용은 [찬 설계안](Phase2-Design-chan)과 [통합 비교](Phase2-Design-merged)를 참고한다. 이 변경만으로 다른 개인안의 반환형·event·갱신 정책까지 팀 합의로 확정하는 것은 아니다.
 
 ## 공통 제약
 

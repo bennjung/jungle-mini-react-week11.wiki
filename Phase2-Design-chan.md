@@ -3,30 +3,66 @@
 > **읽는 순서:** 진행판 → 사용자 사례 → 함수 흐름 → 다음 결정.
 > 설계 논의 중이다. **방향 결정과 세부 function flow 완성은 다르다.** 구현·테스트는 하지 않았다.
 
+## 이번 설계의 완료 범위
+
+**목표:** 사용자 행동을 주요 함수의 책임과 호출 관계로 끝까지 추적할 수 있는 function flow를 작성한다. 너무 얕아 구현자가 전체 흐름을 다시 설계해야 하거나, 세부 구현 선택 때문에 전체 연결이 늦어지는 것을 모두 피한다.
+
+| 이번에 정할 것 | 구현 단계에서 구체화할 것 |
+|---|---|
+| 사용자 작성·사용 방식, 공개 API | 내부 변수·flag 이름 |
+| 주요 함수의 책임과 입출력 의미 | 정확한 필드·타입 표현 |
+| mount·update·Hook 호출 관계 | helper 세분화·반복문·자료구조 접근 코드 |
+| 사용자에게 관찰되는 상태·화면 반영 순서 | 구체적인 예약 API |
+| 정상·변경 없음·실패의 책임 경계 | 오류 문구·개별 예외 처리 코드 |
+
+**완료 기준:** 시작·클릭·입력마다 어느 함수가 받고 무엇을 전달해 어떤 순서로 화면까지 반영하는지, 실패 시 어느 단계가 책임지는지 설명할 수 있다. 검증할 동작은 정하되 모든 테스트 구현을 선행 확정하지 않는다.
+
+**기존 기록의 취급:** 앞서 논의한 microtask·실행 참조·slot 필드 등의 상세 선택은 근거 자료로 보존한다. 이미 확인한 개인 결정을 임의로 취소하지 않되, 이번 병합 설계의 필수 완료 항목은 관찰 가능한 동작·책임·순서이며 도구 수준의 구현 선택까지 모두 승인받는 작업으로 확대하지 않는다.
+
+## 목표 변경: h() 우선, HTML 번역기는 후속
+
+- **1차 목표:** `h()`로 VNode를 생성해 Component·State·Hook 및 기존 Diff·Patch 연결을 완성하고 검증한다.
+- **후속 목표:** 여유가 생기면 HTML을 같은 VDOM 계약으로 변환하는 번역기를 추가한다. 기존 tagged template·event 표식 논의는 이 후속 목표의 검토 자료로 보존한다.
+- **이유:** 핵심 실행 흐름을 먼저 완성하면서 HTML 친화적인 작성 경험이라는 차별화 가능성도 열어 둔다.
+- **경계:** Hook·갱신·DOM 처리에서 화면이 `h()`와 HTML 중 어느 방식으로 작성됐는지에 의존하지 않도록 한다. 양쪽은 기존 VNode·VRoot와 event 정보 계약을 공유하는 방향이며, 새 범용 plugin 계층을 미리 추가하지 않는다.
+- **아직 미결정:** `h()`의 props 분류·event 규칙, HTML 번역기의 실제 입출력·재사용 범위. children의 문자열·숫자는 h()가 Text VNode로 변환하고 Component의 원시 문자열·숫자 반환은 오류로 처리한다.
+
+```mermaid
+flowchart LR
+    A["1차: h()"] --> C["공통 VNode·VRoot와 event 정보"]
+    B["후속: HTML 번역기"] -.-> C
+    C --> D["최초 render·Diff·Patch·event 연결"]
+```
+
 ## 진행판
 
 | 구간 | 상태 | 남은 핵심 |
 |---|---|---|
 | 사용자 작성·앱 시작 | 주요 방향 결정 | 정확한 타입·반환값 |
-| template → VDOM | 방향 결정 | 결과 구조·자식 합성·검증 구현 |
-| 최초 DOM·event | 기존 함수 선택 완료 | event 데이터 계약 |
+| h() → VDOM | **정규화·텍스트 변환·자식 직접 호출 결정** | props·event 계약 |
+| HTML → VDOM 번역기 | **후속 목표** | tagged template·표식·검증·합성 세부 |
+| 최초 DOM·event | **요소별 직접 연결만 사용** | event 데이터 계약·갱신 처리 경계 |
 | Hook 공통 | 실행 문맥 방향 결정 | 현재 실행 인스턴스 연결·finally 해제; 검사 정책 미정 |
 | useState·갱신 요청 | 주요 방향 결정 | slot·setter·즉시 저장·microtask 예약 결정; 정확한 타입·실패 정책 미정 |
-| useMemo·useEffect | **현재: effect cleanup·기록** | memo·effect 정상 흐름 확인; cleanup 실행 순서·오류 정책 미정 |
-| update·event 갱신 | 큰 그림만 있음 | 변경 없음·handler 교체·실패 |
-| 전체 function flow | 미완성 | 입출력·분기·검증 기준 |
+| useMemo·useEffect | 정상 흐름 확인 | cleanup·기록·오류 세부는 후속 계약 |
+| update·event 갱신 | event 갱신 책임·순서 결정 | 현재 VDOM 처리·실패 책임 경계 |
+| 전체 function flow | **주요 흐름 대조·정리 수행** | 통합 문서의 책임표 참고; 상세 실패 정책·팀 승인 미완료 |
 
 ## 사용자 사례
 
+**자식 호출 결정:** `Child(props)`로 직접 호출한다. 자식은 State·Hook 없는 순수 함수이므로 현재 요구는 반환된 VNode만으로 충족할 수 있다. `h(Component, props)`의 지연 실행 요청·resolve·Component 트리 보존은 도입하지 않는다. 실행 순서와 중간 타입을 추가 검증할 범위를 줄이기 위한 선택이다.
+
+**검출 보완 제외:** 제안한 Hook 정적 분석 도구·사용자 코드 검사기는 이번 범위에서 제외한다. 자식에서 Hook을 호출하면 안 된다는 사용 제약은 유지하되 모든 위반을 자동 검출한다고 보장하지 않는다. 기존 runtime 검사의 구체 범위는 별도 논의하며 이 결정으로 전부 삭제하는 것은 아니다.
+
 ```js
-// html은 가칭. Hook 세부 계약은 아직 논의 중이다.
+// onClick은 설명용 표기다. count는 h()가 Text VNode로 변환한다.
 function Child({ count, onIncrease }) {
-  return html`<button ${{ onclick: onIncrease }}>${count}</button>`;
+  return h("button", { onClick: onIncrease }, count);
 }
 
 function App() {
   const [count, setCount] = useState(0);
-  return html`<main>${Child({ count, onIncrease: () => setCount(count + 1) })}</main>`;
+  return h("main", {}, Child({ count, onIncrease: () => setCount(count + 1) }));
 }
 
 startApp(App, container);
@@ -34,19 +70,74 @@ startApp(App, container);
 
 **기대:** 최초 화면 표시 → click → State 변경 요청 → 자동 화면 갱신. 사용자는 `mount()`·`update()`를 직접 호출하지 않는다.
 
+단일 VNode 반환은 아래 정규화 규칙으로 처리한다. count를 children으로 전달하면 h()가 Text VNode로 변환한다. `onClick` 표기 등 event 입력 계약은 미정이다.
+
+## 정규화 결정: 구조 정리만 담당
+
+Component 반환값과 `h()` children에 같은 정규화 규칙을 사용한다. 사용자는 단일 VNode·배열·조건부 빈 값을 반환할 수 있다. 기존 설계안에 나온 `normalizeChildren()`은 공통 처리 함수의 명칭 후보다.
+
+| 입력 | 정규화 동작 |
+|---|---|
+| VNode | 그대로 사용 |
+| 배열·중첩 배열 | 재귀적으로 펼쳐 각 원소 처리 |
+| `null`·`undefined`·boolean | 제외 |
+| 그 밖의 잘못된 객체·함수 등 | 오류 |
+| 문자열·숫자 | **정규화에서 Text VNode로 변환하지 않음** |
+
+**텍스트 변환 결정:** `h()`는 children으로 받은 문자열·숫자를 Text VNode로 변환해야 한다. 중첩 배열 안의 문자열·숫자도 구조 정리 후 같은 변환 대상이다. 정규화 함수는 구조 정리만 담당하고, 텍스트 생성 책임은 h()에 둔다. 사용자는 별도 text 생성 함수를 호출할 필요가 없다.
+
+**Component 반환 결정:** Component는 VNode, 그 배열·중첩 배열, 조건부 빈 값을 반환할 수 있다. 원시 문자열·숫자를 직접 반환하면 오류로 처리하고, 반환 배열 안에 원시 문자열·숫자가 남아 있어도 오류로 처리한다. 텍스트는 h()의 children으로 전달한다. 구조 정리 규칙은 공유하지만 h() children은 텍스트 변환 단계를 거치며 Component 반환은 VNode·빈 값만 허용한다는 입력 계약 차이가 있다.
+
+| 사용자 코드 | 처리 |
+|---|---|
+| `return h("p", {}, "안녕")` | 정상: h()가 Text VNode 생성 |
+| `return [h("p", {}, 3)]` | 정상: h()가 숫자를 텍스트 자식으로 변환 |
+| `return "안녕"` / `return 3` | 오류 |
+| `return ["안녕", 3]` | 오류 |
+| `return null` / `return []` | 표시할 노드 없음 |
+
+예: `h("p", {}, "현재 값: ", 3)`은 문자열과 숫자를 텍스트 자식으로 변환해 `childNodes`에 Text VNode 두 개를 가진 요소 VNode를 만든다. 텍스트 입력을 HTML 태그로 해석하지 않으며, `0`도 누락하지 않는다. 인접 텍스트 병합 등 최적화 정책은 미결정이다.
+
+```mermaid
+flowchart LR
+    A["h() children"] --> B["정규화: 배열 펼치기·빈 값 제외"]
+    B --> C["h(): 문자열·숫자를 Text VNode로 변환"]
+    C --> D["VNode만 담은 childNodes"]
+    E["기존 VNode 자식"] -->|"그대로 유지"| D
+```
+
 ## 결정과 이유
+
+### 다음 제안: h()의 props 분류 — 미승인
+
+**논의 구분:** 기존 VDOM의 attributes·properties와 event 함수 참조를 구분하는 것은 현재 계약에서 따라오는 처리이며, 대안을 선택할 충돌로 다루지 않는다. 아래의 구체 값 처리·지원 범위·오류 정책은 아직 미승인이다. 팀 병합 논의는 실제 충돌, 기존 결정에서 따라오는 처리, 새 정책이 필요한 미결정으로 나누며 모든 빈칸을 승인 질문으로 만들지 않는다.
+
+`h(tagName, props, ...children)`의 props를 기존 VNode의 attributes·properties와 event 함수 정보로 분리한다. 기존 `src/vdom/create.ts`의 propertySchema는 INPUT(value/checked/indeterminate), TEXTAREA(value), SELECT(value), OPTION(selected)를 정의하므로 같은 태그별 분류를 재사용하는 방향이다. event field 이름은 아직 확정하지 않는다.
+
+| 입력 | 제안한 분류 |
+|---|---|
+| 해당 태그의 기존 propertySchema에 있는 이름 | properties: 현재 입력·선택 상태 |
+| 지원하는 event prop (예: onClick/onInput)과 함수 | event 정보: 문자열 변환 금지 |
+| id/class/title/data-*/aria-* 등 일반 설정 | attributes |
+| key | 기존 Phase 1처럼 attributes에 유지 |
+
+일반 attribute의 문자열·숫자는 문자열 값으로 저장하고, HTML boolean attribute(예: disabled)는 true일 때 빈 문자열로 포함, false일 때 제외한다. aria-*와 data-*의 boolean은 이를 HTML boolean attribute와 혼동하지 않고 "true"/"false"로 표현한다. 미지원 객체·함수는 자동 문자열화하지 않고 오류로 처리하는 안을 제안한다. event 이름의 허용 목록·정규화와 style 객체 지원은 미정이다.
+
+현재 applyProperties는 property 대입이 가능하지만, property가 다음 render에서 생략된 경우의 초기화는 자동 보장하지 않는다. 따라서 props 분류 확정이 controlled input 완성을 뜻하지 않는다. value/checked 등의 제어 해제·입력 DOM과 VDOM 비교 문제는 update 계약에서 별도 결정한다.
+
+검증 후보: INPUT의 checked=false 및 value="" 보존, disabled=false 제외, aria-hidden=false는 문자열 "false", key 매칭 유지, event 함수가 attribute로 변환되지 않음. 오류 메시지·테스트 ID는 미확정이다.
 
 | 결정 | 이유 |
 |---|---|
 | `startApp(App, container)` | 무엇을 어디에 표시하는지 명확히 함 |
 | 최상위만 `FunctionComponent`, 자식은 일반 함수 | 현재 필요 없는 자식 인스턴스 관리 비용을 피함 |
-| tagged template와 event 객체 | 이름 등록 없이 실제 함수 참조 전달 |
-| 일반 문자열은 텍스트, template 결과는 구조 | 데이터 표시와 동적 화면 조합 구분 |
-| 임시 표식으로 event 객체 직접 조회 | 별도 DOM 검색 없이 해당 VNode에 함수 연결 |
+| 1차는 h()로 VNode 생성 | HTML 해석 비용을 뒤로 미루고 Component·State·Hook 완성에 집중 |
+| HTML 번역기는 후속 목표 | HTML 친화적 작성 경험을 이후 탐색하면서 공통 VDOM 코어 재사용 |
+| 함수 참조는 VDOM에서 보존 | 작성 방식에 관계없이 실제 DOM event와 연결 |
 | 최초 `renderChildren()`, 새 DOM event는 `renderNode()` | 기존 기능 재사용; 최초 Diff는 불필요 |
 | `hooks` 유지, render마다 cursor 초기화 | 호출 순서별 기록 재사용 |
 
-**임시 표식:** `data-mini-react-event-marker`. 사용자가 직접 작성하면 표식 삽입·HTML 파싱 전에 오류로 중단한다. 최종 DOM에는 남기지 않는다. 검증 알고리즘은 미정이다.
+**후속 HTML 설계 이력:** `data-mini-react-event-marker`와 예약 attribute 검증은 HTML 번역기 검토 사항이다. 1차 `h()` 경로에는 HTML 파싱·event 임시 표식이 필요 없다. 후속에서도 기존 방법을 그대로 채택할지는 실제 번역 계약을 정하며 확인한다.
 
 ## 전체 흐름
 
@@ -56,12 +147,10 @@ startApp(App, container);
 flowchart TD
     A["startApp(App, container)"] --> B["FunctionComponent.mount()"]
     B --> H["실행 인스턴스 연결·cursor = 0"]
-    H --> C["App 실행: Hook·자식·tagged template"]
+    H --> C["App 실행: Hook·자식·h()"]
     C --> R["finally: 실행 인스턴스 해제"]
-    R --> D["template 결과"]
-    D -. "검증·합성 미정" .-> E["HTML + event 연결 정보"]
-    E --> F["parseHTML → createSnapshot"]
-    F --> G["VNode에 event 함수 참조 연결"]
+    R --> D["Component의 화면 표현 결과"]
+    D --> G["구조 정규화 → 기존 VNode·VRoot와 event 정보"]
     G --> I["renderChildren → renderNode"]
     I --> J["최초 DOM·event 연결"]
     J --> K["실행 대상 effect 동기 처리\ncleanup·오류 정책 일부 미정"]
@@ -71,7 +160,7 @@ flowchart TD
     S -. "현재 동기 실행 종료 후" .-> M["microtask → update"]
     M --> U["실행 인스턴스 연결·cursor = 0\nApp 재실행 후 finally 해제"]
     U --> N["다음 VDOM → Diff·필요한 Patch"]
-    N -.-> V["event 갱신·현재 VDOM 처리\n상세 계약 미정"]
+    N --> V["event 별도 갱신\n현재 VDOM 처리 세부 미정"]
     V --> K
 ```
 
@@ -83,12 +172,9 @@ startApp(App, container)
 └─ mount()
    ├─ 실행 인스턴스 연결·cursor 초기화       mount: 기록 생성
    ├─ try: App 실행                         사용자 코드의 순서를 따름
-   │  └─ Hook·자식·tagged template 호출
+   │  └─ Hook·자식·h() 호출 → VNode 생성
    ├─ finally: 실행 인스턴스 해제
-   ├─ [template 검증·합성]                  실제 처리 함수·시점 미정
-   ├─ parseHTML(...)
-   ├─ createSnapshot(...)                  event 정보 전달 계약 미정
-   │  └─ snapshotNode(...)                 표식 조회 → 함수 참조 보관
+   ├─ [구조 정규화 후 VRoot로 연결]        정확한 함수 분리는 구현 단계
    ├─ renderChildren(root, container)
    │  └─ renderNode(vnode)                  새 DOM에 event 연결
    ├─ [현재 VDOM 보관]                     세부 계약 미정
@@ -105,11 +191,9 @@ startApp(App, container)
 flowchart TD
     A["사용자: startApp(App, container)"] --> B["인스턴스 준비 → mount"]
     B --> C["실행 대상 연결·cursor 초기화"]
-    C --> D["App 실행: Hook·자식·template"]
+    C --> D["App 실행: Hook·자식·h()"]
     D --> E["finally: 실행 대상 해제"]
-    E -. "검증·합성 경계 미정" .-> F["parseHTML: 임시 DOM"]
-    F --> G["createSnapshot: VDOM"]
-    T["표식과 event 함수 연결 정보"] --> G
+    E --> G["구조 정규화 → VNode 결과를 VRoot로 연결"]
     G --> H["renderChildren → renderNode"]
     H --> I["실제 DOM 생성·event 연결"]
     I --> J["현재 VDOM 보관"]
@@ -125,12 +209,9 @@ startApp(App, container)
    │  ├─ useState(...)                   초기값·setter 기록
    │  ├─ useMemo(...)                    계산 결과·의존성 기록
    │  ├─ useEffect(...)                  반영 후 실행 후보 등록만
-   │  └─ Child(props) / tagged template   사용자 코드에 따라 호출
+   │  └─ Child(props) / h()              사용자 코드에 따라 호출
    ├─ finally: 실행 인스턴스 해제
-   ├─ [template 결과의 검증·합성]         상세 경계 미정
-   ├─ parseHTML(...)
-   ├─ createSnapshot(...)                event 연결 정보 인자 미정
-   │  └─ snapshotNode(...)               표식 조회·event 함수 보관
+   ├─ [구조 정규화 후 VRoot로 연결]       h() 텍스트 변환 결정; event 필드 후속
    ├─ renderChildren(root, container)
    │  └─ renderNode(vnode)               새 DOM 생성·event 연결
    ├─ [현재 VDOM 보관]
@@ -177,17 +258,17 @@ flowchart TD
     C --> D["실행 대상 연결·cursor 초기화"]
     D --> E["App 재실행: 기존 Hook 기록 사용"]
     E --> F["finally: 실행 대상 해제"]
-    F -. "검증·합성 경계 미정" .-> G["parseHTML → createSnapshot"]
+    F --> G["구조 정규화 → 새 VNode·VRoot"]
     G --> H["diff: 이전·다음 VDOM"]
     H --> I{"DOM 변경 명령?"}
     I -->|"있음"| J["applyPatch: 필요한 DOM만 변경"]
     I -->|"없음"| K["DOM 데이터 Patch 생략"]
-    J -.-> L["event 갱신·현재 VDOM 처리: 미정"]
-    K -.-> L
+    J --> L["event 별도 갱신·현재 VDOM 처리"]
+    K --> L
     L --> M["의존성에 따른 effect 처리"]
 ```
 
-위 분기는 DOM 데이터 변경을 설명한다. event 변경을 Diff 명령에 포함할지는 아직 미정이며, 현재 VDOM을 변경 없음에서 어떻게 유지할지도 미정이다.
+위 분기는 DOM 데이터 변경을 설명한다. 기존 Diff 계약은 유지하고 update가 event 갱신을 별도로 조율한다. 현재 VDOM을 변경 없음에서 어떻게 유지할지는 미정이다.
 
 ```text
 예약된 microtask
@@ -198,19 +279,18 @@ flowchart TD
    │  ├─ useState(...)                   현재 값·기존 setter 반환
    │  ├─ useMemo(...)                    의존성 비교 → 재사용 또는 재계산
    │  ├─ useEffect(...)                  의존성에 따른 실행 후보 등록
-   │  └─ Child(props) / tagged template   사용자 작성 순서대로 호출
+   │  └─ Child(props) / h()              사용자 작성 순서대로 호출
    ├─ finally: 실행 인스턴스 해제
-   ├─ [template 결과의 검증·합성]
-   ├─ parseHTML(...) → createSnapshot(...)
+   ├─ [구조 정규화 후 새 VRoot로 연결]     텍스트 입력·함수 경계 미정
    ├─ diff(이전 VDOM, 다음 VDOM)
    ├─ DOM 변경 명령 있음 → applyPatch(...)
    │  └─ insert/replace → renderNode(...)
-   ├─ [유지된 DOM의 event 갱신]           Diff/Patch 통합 vs 별도 처리 미정
+   ├─ [event 연결 갱신]                   update가 DOM 반영과 별도로 조율
    ├─ [현재 VDOM 처리]                    변경 없음의 유지 규칙 미정
    └─ [이번 반영의 effect 처리]           의존성 기준 실행; cleanup 세부 미정
 ```
 
-event 정보가 Diff 명령에 포함될지 아직 미정이므로 위의 'DOM 변경 명령'은 조건을 설명한 것이다. 실제 Diff 분기 계약을 확정한 것은 아니다. 변경 없음에서 event 갱신·effect 판단까지 생략하지 않는다.
+event 변경은 기존 Diff 명령에 넣지 않고 별도로 갱신한다. update가 새 화면 계산 → 필요한 DOM Patch → event 갱신 → effect 실행의 순서를 조율한다. DOM 변경 없음에서도 event 갱신·effect 판단은 생략하지 않는다. 담당 함수의 이름·저장 방식·비교 구현은 미정이다.
 
 ### 4. effect에서 다음 변경 요청
 
@@ -363,7 +443,7 @@ flowchart LR
     D --> E["finally: 소유 대상 해제"]
 ```
 
-**한계:** 같은 종류·개수의 조건부 Hook이나 직접 호출한 자식의 Hook 오용은 이 방식만으로 검출하지 못한다. setter는 closure로 연결하기로 결정했으며 정적 분석 도입은 미결정이다.
+**한계:** 같은 종류·개수의 조건부 Hook이나 직접 호출한 자식의 Hook 오용은 이 방식만으로 검출하지 못한다. setter는 closure로 연결하기로 결정했으며 보완용 정적 분석 도입은 이번 범위에서 제외했다.
 
 ## 이후 결정 순서
 
@@ -402,7 +482,7 @@ mount 중 각 State slot에 현재 값과 setter를 만들고, setter가 그 slo
 2. **useState:** 기록·setter·함수형 updater → 갱신 시점.
 3. **useMemo / useEffect:** 의존성·재사용·실행·cleanup.
 4. **update:** event 갱신·변경 없음·현재 VDOM·실패 처리.
-5. **template 보완:** 자식 합성·표식·attribute·배열 범위.
+5. **h() 보완:** props 분류·children·Component 반환형. HTML 번역기는 후속.
 6. **최종 검토:** 함수별 입출력·분기·보존 조건·검증 기준.
 
 ### 병렬 분석의 미결정 쟁점
@@ -412,16 +492,16 @@ mount 중 각 State slot에 현재 값과 setter를 만들고, setter가 그 slo
 | 갱신 시점 | microtask 예약 결정; 예약 flag 해제·실패 시 세부 처리 미정 |
 | 예약 attribute 검증 | 파싱 전 검증 결정 vs 파싱 후 DOM 검사 제안 |
 | 변경 없음의 현재 VDOM | 기존 VDOM 유지 요구와 최신 handler 관리 연결 |
-| event 갱신 | Diff 명령 확장 vs 별도 동기화 |
+| event 갱신 | update가 별도 갱신 조율로 결정; DOM 반영 후 effect 전 완료 |
 
-배열·raw HTML·lazy initializer·같은 값 생략·정적 분석·unmount cleanup은 지원 여부 미정이다. Batching은 예약된 update 실행 전의 여러 변경을 합치는 방향을 선택했다. 팀 통합본의 필수 동작을 선택 사항으로 바꾸는 것은 아니다.
+배열의 구조 정규화는 선택했고 raw HTML·lazy initializer·같은 값 생략·unmount cleanup은 지원 여부 미정이다. 보완용 정적 분석은 이번 범위에서 제외했다. Batching은 예약된 update 실행 전의 여러 변경을 합치는 방향을 선택했다. 팀 통합본의 필수 동작을 선택 사항으로 바꾸는 것은 아니다.
 
 ---
 
 <details>
-<summary>기존 초안·논의 이력·조사 근거 펼치기</summary>
+<summary>기존 초안·HTML 후속 검토·논의 이력 펼치기</summary>
 
-> 이하의 과거 제안과 당시 미결정 문구는 결정 이유를 보존하기 위한 기록이다. 현재 상태는 위 진행판과 결정 요약을 기준으로 읽는다.
+> 이하의 과거 제안과 당시 미결정 문구는 결정 이유를 보존하기 위한 기록이다. HTML·tagged template·표식 설계는 후속 검토 자료로 옮겼으며 1차 h() 흐름에 적용하지 않는다. 현재 상태는 위 진행판과 결정 요약을 기준으로 읽는다.
 
 > 상태: **초안**  
 > Phase 1 기준 담당: Diff 모듈(매칭·변경 계산·이동), 앱 흐름 통합
